@@ -7,6 +7,7 @@ import { completedFor, emptyManifest, normalizeSkillId } from './state.js'
 import { classifyPrdReview, validateMarkdown } from './artifacts.js'
 import { recommendHandoff } from './orchestration.js'
 import { inspectPrototype, preparePrototype, rankPrototypes } from './prototype-reuse.js'
+import { createArtifactSharing, sharingError } from './artifact-sharing.js'
 
 const limit = 320_000
 const sessionPattern = /^[A-Za-z0-9._-]{8,120}$/
@@ -61,7 +62,7 @@ function directory(root, parts, create) {
   return current
 }
 
-export function createWorkbench(ctx, catalog) {
+export function createWorkbench(ctx, catalog, artifactSharing = createArtifactSharing()) {
   const registry = ctx.workspaceRegistry
   const skills = catalog.list()
   const knownSkills = new Set(skills.map(skill => skill.id))
@@ -1118,6 +1119,41 @@ function sessionEvents(sessionId) {
   }
 
 
+  function publishArtifact(workspace, body) {
+    if (!artifactSharing.enabled) throw sharingError(503, 'REVIEW_NOT_CONFIGURED', '尚未配置共享评审服务')
+    if (Object.keys(body).sort().join(',') !== 'action,artifactKey,confirmed,expectedSha256,taskId,workspaceId' ||
+      body.confirmed !== true || body.artifactKey !== 'page-spec' ||
+      typeof body.taskId !== 'string' || typeof body.expectedSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(body.expectedSha256)) {
+      throw sharingError(400, 'INVALID_PUBLICATION', '只能确认发布当前的页面规格')
+    }
+    const task = findTask(loadIndex(workspace), body.taskId)
+    const manifest = loadManifest(workspace, task.id)
+    const entry = manifest.skills['page-spec']
+    if (!entry || (entry.format ?? 'markdown') !== 'markdown' || !completedFor(manifest).includes('page-spec')) {
+      throw sharingError(422, 'ARTIFACT_UNAVAILABLE', '页面规格尚不可发布')
+    }
+    if (entry.sha256 !== body.expectedSha256) {
+      throw sharingError(409, 'ARTIFACT_CHANGED', '页面规格已更新，请查看新版后再确认')
+    }
+    let markdown
+    try {
+      const bytes = readArtifact(workspace, task.id, entry)
+      if (bytes.length > limit) throw new Error('规格超过上限')
+      markdown = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+      if (!Buffer.from(markdown, 'utf8').equals(bytes)) throw new Error('规格编码无效')
+      validateMarkdown('page-spec', markdown)
+    } catch {
+      throw sharingError(422, 'ARTIFACT_UNAVAILABLE', '页面规格缺失、内容校验失败或超过大小上限')
+    }
+    const title = markdown.trim().split(/\r?\n/, 1)[0].slice(2).trim()
+    if ([...title].length > 160) throw sharingError(422, 'ARTIFACT_UNAVAILABLE', '页面规格标题超过 160 个字符')
+    return artifactSharing.publish({
+      workspaceId: workspace.id, taskId: task.id, artifactKey: body.artifactKey,
+      expectedSha256: body.expectedSha256, title, markdown,
+    })
+  }
+
   async function fetch(request) {
     const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
     const url = new URL(request.url)
@@ -1126,6 +1162,7 @@ function sessionEvents(sessionId) {
         return json({
           workspaces: registry.list().map(({ id, title, path }) => ({ id, title, path })),
           catalog: catalog.list(),
+          reviewSharingEnabled: artifactSharing.enabled,
         })
       }
       let body
@@ -1136,6 +1173,9 @@ function sessionEvents(sessionId) {
       const workspace = registry.get(body?.workspaceId ?? url.searchParams.get('workspace'))
       if (!workspace) throw new Error('请选择已在 Harness 登记的工作区')
       if (request.method === 'POST') {
+        if (body.action === 'publish-artifact') return json(await publishArtifact(workspace, body))
+        if (body.action === 'list-artifact-shares') return json({ shares: await artifactSharing.list() })
+        if (body.action === 'revoke-artifact-share') return json(await artifactSharing.revoke(body.shareId))
         if (body.action === 'prepare-send') return json(await prepareSend(workspace, body))
         if (body.action === 'prototype-options' || body.action === 'prototype-compare') {
           return json(await prototypeOptions(workspace, body, body.action === 'prototype-compare'))
@@ -1192,7 +1232,7 @@ function sessionEvents(sessionId) {
       }
       return json({ sessions: await listSessions(workspace), tasks: loadIndex(workspace, true).tasks.map(summary) })
     } catch (error) {
-      return json({ error: error?.message || '工作台请求失败' }, error?.status || 400)
+      return json({ error: error?.message || '工作台请求失败', ...(error?.code && { code: error.code }) }, error?.status || 400)
     }
   }
 

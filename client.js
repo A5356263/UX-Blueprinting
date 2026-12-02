@@ -275,6 +275,21 @@ window.__ModuleLoader__.load({
       documentOutline: 'Document sections',
       artifactSteps: 'Artifact steps',
       editArtifact: 'Edit',
+      shareForReview: 'Share for review',
+      confirmShare: 'Publish version',
+      shareAccess: 'Anyone with the link can read and comment, including people who receive a forwarded link. Share reviewed, non-sensitive content.',
+      shareHistory: 'Published reviews',
+      shareEmpty: 'No published reviews yet.',
+      shareCopy: 'Copy link',
+      shareCopied: 'Link copied.',
+      shareCopyManually: 'Copy the link from the text field.',
+      shareRevoke: 'Revoke link',
+      shareRetryRevoke: 'Retry revocation',
+      shareRevokeConfirm: 'Revoke access to this link for new visitors?',
+      share_pending: 'Awaiting publication',
+      share_active: 'Published',
+      share_revoking: 'Revoking',
+      share_revoked: 'Revoked',
       save: 'Save',
       cancel: 'Cancel',
       manualEdited: 'Edited by user',
@@ -409,6 +424,21 @@ window.__ModuleLoader__.load({
       documentOutline: '文档章节',
       artifactSteps: '产物步骤',
       editArtifact: '编辑',
+      shareForReview: '分享评审',
+      confirmShare: '确认发布',
+      shareAccess: '持链接的人可以查看和评论，转发后收件人也可访问。请确认正文可以对持链接的人公开。',
+      shareHistory: '已发布',
+      shareEmpty: '暂无发布记录。',
+      shareCopy: '复制链接',
+      shareCopied: '链接已复制。',
+      shareCopyManually: '请从文本框手动复制链接。',
+      shareRevoke: '撤回链接',
+      shareRetryRevoke: '重试撤回',
+      shareRevokeConfirm: '撤回后，新访客无法使用这个链接。确认撤回？',
+      share_pending: '发布待处理',
+      share_active: '已发布',
+      share_revoking: '撤回中',
+      share_revoked: '已撤回',
       save: '保存',
       cancel: '取消',
       manualEdited: '已手动编辑',
@@ -717,6 +747,15 @@ window.__ModuleLoader__.load({
       .uxbp-finish-dialog h2 { margin: 0; font-size: 17px; }
       .uxbp-finish-dialog p { margin: 6px 0 16px; color: var(--muted); font-size: 13px; }
       .uxbp-reuse-dialog { width: min(520px, calc(100% - 32px)); max-height: 82vh; overflow: auto; }
+      .uxbp-share-dialog { width: min(680px, calc(100% - 32px)); max-height: 88vh; overflow: auto; }
+      .uxbp-share-preview { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+      .uxbp-share-list { display: grid; gap: 10px; }
+      .uxbp-share-record { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .uxbp-share-record > button { justify-self: start; }
+      .uxbp-share-record small { color: var(--muted); }
+      .uxbp-share-link { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+      .uxbp-share-link input { flex: 1; min-width: 0; font: inherit; color: var(--text); padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+      .uxbp-share-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
       .uxbp-reuse-list { display: grid; gap: 8px; max-height: 36vh; overflow: auto; margin: 10px 0 16px; }
       .uxbp-reuse-option { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px;
         align-items: start; border: .5px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; }
@@ -1064,7 +1103,7 @@ window.__ModuleLoader__.load({
       const raw = await response.text()
       let data = {}
       try { data = raw ? JSON.parse(raw) : {} } catch { data = {} }
-      if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status))
+      if (!response.ok) throw Object.assign(new Error(data.error || ('HTTP ' + response.status)), { code: data.code })
       return data
     }
 
@@ -1611,6 +1650,12 @@ window.__ModuleLoader__.load({
       const [artifactDraft, setArtifactDraft] = useState('')
       const [artifactSaving, setArtifactSaving] = useState(false)
       const [artifactError, setArtifactError] = useState('')
+      const [artifactVersion, setArtifactVersion] = useState(null)
+      const [shareEnabled, setShareEnabled] = useState(false)
+      const [sharePanel, setSharePanel] = useState(null)
+      const shareDialog = useRef(null)
+      const shareRequest = useRef(null)
+      const sharePending = useRef(null)
       const [prototypeOpening, setPrototypeOpening] = useState(false)
       const [prototypeResult, setPrototypeResult] = useState(null)
       const [messageText, setMessageText] = useState('')
@@ -1661,6 +1706,12 @@ window.__ModuleLoader__.load({
       }
       const taskId = task?.id ?? ''
       const selectedArtifact = artifacts.find(item => item.key === selectedArtifactKey) ?? null
+      const canShareArtifact = shareEnabled && selectedArtifact?.key === 'page-spec' &&
+        selectedArtifact.format === 'markdown' && !selectedArtifact.missing && !selectedArtifact.stale &&
+        !['waiting_response', 'ready_for_confirmation'].includes(selectedArtifact.reviewStatus) &&
+        !artifactEditing && !artifactLoading && !artifactError && !!artifactContent &&
+        artifactVersion?.workspace === workspace && artifactVersion?.taskId === taskId &&
+        artifactVersion?.key === selectedArtifact.key && artifactVersion?.sha256 === selectedArtifact.sha256
       const latest = overview?.workspace === workspace ? overview.task : null
       const latestSessionId = latest?.sessionId
       const latestRunning = latestRun?.id === latestSessionId ? latestRun?.running : null
@@ -1735,6 +1786,7 @@ window.__ModuleLoader__.load({
           const preferred = stored?.workspace && list.some(item => item.id === stored.workspace) ? stored.workspace : list[0]?.id
           setWorkspaces(list)
           setCatalog(data.catalog ?? [])
+          setShareEnabled(data.reviewSharingEnabled === true)
           setWorkspace(current => current || preferred || '')
         }).catch(e => { if (!controller.signal.aborted) setError(e.message) })
         return () => controller.abort()
@@ -1844,6 +1896,7 @@ window.__ModuleLoader__.load({
       }, [workspace, latestSessionId])
 
       useEffect(() => {
+        setArtifactVersion(null)
         if (!task?.id || !selectedArtifactKey || selectedArtifact?.missing) {
           setArtifactContent('')
           setArtifactLoading(false)
@@ -1857,6 +1910,7 @@ window.__ModuleLoader__.load({
         api({ workspace, task: task.id, artifact: selectedArtifactKey }).then(data => {
           if (disposed) return
           setArtifactContent(data.content ?? '')
+          setArtifactVersion({ workspace, taskId: task.id, key: data.artifact?.key, sha256: data.artifact?.sha256 })
           setArtifactLoading(false)
         }).catch(e => {
           if (!disposed) { setArtifactError(e.message); setArtifactLoading(false) }
@@ -2031,6 +2085,145 @@ window.__ModuleLoader__.load({
         } finally {
           if (reuseResolve.current === resolve) setReuseBusy(false)
         }
+      }
+
+      const sharePanelVisible = Boolean(sharePanel && sharePanel.workspaceId === workspace &&
+        (sharePanel.mode === 'history' || (sharePanel.taskId === taskId && sharePanel.artifactKey === selectedArtifactKey)))
+
+      useEffect(() => {
+        if (sharePanel && !sharePanelVisible) closeSharePanel()
+        if (sharePanelVisible && !shareDialog.current?.open) shareDialog.current?.showModal()
+      }, [sharePanelVisible, sharePanel?.id])
+
+      function closeSharePanel() {
+        shareRequest.current = null
+        shareDialog.current?.close()
+        setSharePanel(null)
+      }
+
+      function openSharePanel(params) {
+        const panel = { id: Symbol(), workspaceId: workspace, busy: false, ...params }
+        shareRequest.current = panel.id
+        setSharePanel(panel)
+        return panel
+      }
+
+      function updateSharePanel(id, changes) {
+        if (shareRequest.current !== id) return
+        setSharePanel(previous => previous?.id === id ? { ...previous, ...changes } : previous)
+      }
+
+      function openSharePreview() {
+        if (!canShareArtifact) return
+        openSharePanel({
+          mode: 'publish',
+          taskId,
+          artifactKey: selectedArtifact.key,
+          expectedSha256: selectedArtifact.sha256,
+          content: artifactContent,
+        })
+      }
+
+      async function loadShareHistory(panel) {
+        try {
+          const data = await api(null, { action: 'list-artifact-shares', workspaceId: panel.workspaceId })
+          updateSharePanel(panel.id, { shares: data.shares ?? [] })
+        } catch (e) {
+          updateSharePanel(panel.id, { error: e.message })
+        } finally {
+          updateSharePanel(panel.id, { busy: false })
+        }
+      }
+
+      function openShareHistory() {
+        void loadShareHistory(openSharePanel({ mode: 'history', shares: [], busy: true }))
+      }
+
+      async function publishSharedArtifact() {
+        const panel = sharePanel
+        if (!panel || !sharePanelVisible || panel.busy || panel.invalid || panel.result ||
+          sharePending.current === panel.id) return
+        sharePending.current = panel.id
+        updateSharePanel(panel.id, { busy: true, error: '', notice: '' })
+        try {
+          const result = await api(null, {
+            action: 'publish-artifact', workspaceId: panel.workspaceId, taskId: panel.taskId,
+            artifactKey: panel.artifactKey, expectedSha256: panel.expectedSha256, confirmed: true,
+          })
+          updateSharePanel(panel.id, { result })
+        } catch (e) {
+          updateSharePanel(panel.id, { error: e.message, invalid: e.code === 'ARTIFACT_CHANGED' })
+          if (e.code === 'ARTIFACT_CHANGED' && shareRequest.current === panel.id) {
+            setArtifactVersion(null)
+            await refreshTask()
+          }
+        } finally {
+          if (sharePending.current === panel.id) sharePending.current = null
+          updateSharePanel(panel.id, { busy: false })
+        }
+      }
+
+      async function revokeShare(item) {
+        const panel = sharePanel
+        if (!panel || panel.busy || sharePending.current === panel.id || !window.confirm(t('shareRevokeConfirm'))) return
+        sharePending.current = panel.id
+        const shares = panel.shares.map(record => record.id === item.id
+          ? { ...record, state: 'revoking', url: null } : record)
+        updateSharePanel(panel.id, { shares, busy: true, error: '', notice: '' })
+        try {
+          await api(null, { action: 'revoke-artifact-share', workspaceId: panel.workspaceId, shareId: item.id })
+        } catch (e) {
+          updateSharePanel(panel.id, { error: e.message })
+        } finally {
+          await loadShareHistory(panel)
+          if (sharePending.current === panel.id) sharePending.current = null
+        }
+      }
+
+      async function copyShareLink(url) {
+        const id = sharePanel?.id
+        try {
+          await navigator.clipboard.writeText(url)
+          updateSharePanel(id, { notice: t('shareCopied') })
+        } catch {
+          updateSharePanel(id, { notice: t('shareCopyManually') })
+        }
+      }
+
+      function renderSharePanel() {
+        if (!sharePanelVisible) return null
+        const panel = sharePanel
+        const history = panel.mode === 'history'
+        const shareLink = url => h('div', { className: 'uxbp-share-link' },
+          h('input', { readOnly: true, value: url, 'aria-label': t('shareCopy'), onFocus: event => event.target.select() }),
+          h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void copyShareLink(url) }, t('shareCopy')))
+        return h('dialog', {
+          ref: shareDialog, className: 'uxbp-finish-dialog uxbp-share-dialog', 'aria-labelledby': 'uxbp-share-title',
+          onCancel: event => { event.preventDefault(); closeSharePanel() },
+        }, h('h2', { id: 'uxbp-share-title' }, t(history ? 'shareHistory' : 'shareForReview')),
+        history ? h('div', { className: 'uxbp-share-list', 'aria-busy': panel.busy },
+          !panel.busy && !panel.error && !panel.shares.length ? h('p', null, t('shareEmpty')) : null,
+          ...panel.shares.map(item => h('section', { key: item.id, className: 'uxbp-share-record' },
+            h('strong', null, item.title),
+            h('small', null, [t('share_' + item.state), formatWhen(item.publishedAt || item.createdAt)].join(' · ')),
+            item.url ? shareLink(item.url) : null,
+            item.state !== 'revoked' && h('button', {
+              type: 'button', className: 'uxbp-btn', disabled: panel.busy, onClick: () => void revokeShare(item),
+            }, t(item.state === 'revoking' ? 'shareRetryRevoke' : 'shareRevoke'))))) :
+          h(Fragment, null,
+            h('p', null, t('shareAccess')),
+            h('div', { className: 'uxbp-share-preview' },
+              h(MarkdownView, { content: panel.content, outlineLabel: t('documentOutline') })),
+            panel.result?.url ? shareLink(panel.result.url) : null),
+        panel.busy && h('p', { role: 'status' }, t('loading')),
+        panel.error && h('p', { role: 'alert', className: 'uxbp-artifact-error' }, panel.error),
+        panel.notice && h('p', { role: 'status' }, panel.notice),
+        h('div', { className: 'uxbp-share-actions' },
+          h('button', { type: 'button', className: 'uxbp-btn', onClick: closeSharePanel }, t('cancel')),
+          !history && !panel.result && h('button', {
+            type: 'button', className: 'uxbp-btn uxbp-primary', disabled: panel.busy || panel.invalid,
+            onClick: () => void publishSharedArtifact(),
+          }, t('confirmShare'))))
       }
 
       function renderReuseOptions() {
@@ -2630,6 +2823,7 @@ window.__ModuleLoader__.load({
                   artifactEditing
                     ? h('button', { type: 'button', className: 'uxbp-btn', disabled: artifactSaving, onClick: () => void saveArtifact() }, artifactSaving ? t('loading') : t('save'))
                     : meta?.editable && h('button', { type: 'button', className: 'uxbp-btn', onClick: startEdit }, t('editArtifact')),
+                  canShareArtifact && h('button', { type: 'button', className: 'uxbp-btn', onClick: openSharePreview }, t('shareForReview')),
                   canConfirm && h('button', { type: 'button', className: 'uxbp-btn uxbp-primary',
                     disabled: artifactSaving || artifactLoading || Boolean(artifactError) || running || messageSending,
                     onClick: () => void confirmOutput() }, t('confirmOutput')),
@@ -2699,7 +2893,8 @@ window.__ModuleLoader__.load({
           h('div', { className: 'uxbp-sediment-head' },
             h('label', { className: 'uxbp-search' },
               h(Icon, { path: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.4-4.4' }),
-              h('input', { placeholder: t('searchTasks'), value: search, onChange: event => setSearch(event.target.value) }))),
+              h('input', { placeholder: t('searchTasks'), value: search, onChange: event => setSearch(event.target.value) })),
+            shareEnabled && workspace && h('button', { type: 'button', className: 'uxbp-btn', onClick: openShareHistory }, t('shareHistory'))),
           h('div', {
             className: 'uxbp-sediment-table', ref: sedimentRef,
             onScroll: event => { sedimentScroll.current = event.currentTarget.scrollTop },
@@ -2852,7 +3047,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'uxbp-divider', 'aria-hidden': true }),
             renderOverview()),
-        renderReuseOptions())
+        renderReuseOptions(), renderSharePanel())
     }
 
     return {

@@ -5,9 +5,10 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createWorkbench } from '../runtime/workbench.js'
+import { createArtifactSharing } from '../runtime/artifact-sharing.js'
 import { skillCatalog, nameOf, readsOf } from '../runtime/orchestration.js'
 
-function fixture(t) {
+function fixture(t, sharing) {
   const path = mkdtempSync(join(tmpdir(), 'dsh-workbench-'))
   t.after(() => rmSync(path, { recursive: true, force: true }))
   const a = 'session-alpha', b = 'session-bravo'
@@ -19,14 +20,14 @@ function fixture(t) {
     workspaceRegistry: { list: () => [workspace], get: () => workspace },
     sessions: { get: id => ({ snapshotEvents: () => logs.get(id) }) },
     attachments: { fileHostPath: ref => join(path, ref.name) },
-  }, { list: skillCatalog, name: nameOf, reads: readsOf })
+  }, { list: skillCatalog, name: nameOf, reads: readsOf }, sharing)
   let workbench = host()
-  async function request(query = '', body) {
+  async function request(query = '', body, status = 200) {
     const res = await workbench.fetch(new Request('http://localhost/workbench?workspace=test' + query, body ? {
       method: 'POST', body: JSON.stringify({ workspaceId: 'test', ...body }), headers: { 'content-type': 'application/json' },
     } : {}))
     const value = await res.json()
-    assert.equal(res.status, 200, value.error)
+    assert.equal(res.status, status, value.error)
     return value
   }
   async function prepare(sid, text, options = {}) {
@@ -149,5 +150,66 @@ test('新版审核使上一版基线和页面规格过期，完成更新后可�
   const resumed = await begin('按新基线出规格', 'page-spec', 'continue')
   assert.equal(resumed.taskId, taskId)
   assert.match(resumed.instruction, /本轮已登记上游产物：.*prd-review.md/)
+})
+
+test('sharing validates the confirmed specification and exports one immutable snapshot without modifying tasks', async t => {
+  const remoteCalls = []
+  const id = randomUUID()
+  const link = 'https://review.example.test/r/' + 'a'.repeat(43)
+  const sharing = createArtifactSharing({
+    UXBP_REVIEW_BASE_URL: 'https://review.example.test',
+    UXBP_REVIEW_PUBLISH_KEY: 'test-only-publisher-key',
+    UXBP_REVIEW_IDEMPOTENCY_SECRET: 'test-only-idempotency-key',
+  }, async (url, options) => {
+    const payload = options.body ? JSON.parse(options.body) : null
+    remoteCalls.push({ url, options, payload })
+    const record = { id, title: '页面生成规格：订单', state: 'active', url: link, createdAt: '2026-01-01T00:00:00Z' }
+    if (options.method === 'GET') return Response.json({ shares: [record] })
+    if (url.pathname.endsWith('/revoke')) return Response.json({ ...record, state: 'revoked', url: null })
+    return Response.json(record)
+  })
+  const f = fixture(t, sharing)
+  f.turn(f.a, await f.prepare(f.a, '订单页面'))
+  const { taskId } = await f.bind(f.a, 'new', 'page-spec')
+  const markdown = spec('第一版')
+  await f.submit(f.a, taskId, 'page-spec', markdown)
+  const artifactQuery = '&task=' + taskId + '&artifact=page-spec'
+  const version = (await f.request(artifactQuery)).artifact
+  const args = { action: 'publish-artifact', taskId, artifactKey: 'page-spec', expectedSha256: version.sha256, confirmed: true }
+  const manifestPath = join(f.base, taskId, 'manifest.json')
+  const contentPath = join(f.base, taskId, 'page-spec.md')
+  const localBefore = [readFileSync(manifestPath), readFileSync(contentPath), readFileSync(join(f.base, 'tasks.json'))]
+
+  await f.request('', { ...args, confirmed: false }, 400)
+  await f.request('', { ...args, artifactKey: 'prd-review' }, 400)
+  await f.request('', { ...args, markdown: '# overwrite' }, 400)
+  const changed = await f.request('', { ...args, expectedSha256: '0'.repeat(64) }, 409)
+  assert.equal(changed.code, 'ARTIFACT_CHANGED')
+  assert.deepEqual(remoteCalls, [])
+  const published = await f.request('', args)
+  assert.equal(published.url, link)
+  assert.equal(remoteCalls[0].options.redirect, 'error')
+  assert.deepEqual(Object.keys(remoteCalls[0].payload).sort(), ['markdown', 'title', 'versionKey'])
+  assert.equal(remoteCalls[0].payload.markdown, markdown)
+  assert.match(remoteCalls[0].payload.versionKey, /^[a-f0-9]{64}$/)
+  assert.equal(remoteCalls[0].options.headers.Authorization, 'Bearer test-only-publisher-key')
+  assert.equal((await f.request('', args)).id, published.id)
+  assert.equal(remoteCalls[0].payload.versionKey, remoteCalls[1].payload.versionKey)
+  assert.equal((await f.request('', { action: 'list-artifact-shares' })).shares[0].url, link)
+  const revoked = await f.request('', { action: 'revoke-artifact-share', shareId: id })
+  assert.equal(revoked.state, 'revoked')
+  assert.equal(revoked.url, null)
+  assert.deepEqual([readFileSync(manifestPath), readFileSync(contentPath), readFileSync(join(f.base, 'tasks.json'))], localBefore)
+
+  writeFileSync(contentPath, spec('文件在工作台之外被更改'))
+  await f.request('', args, 422)
+  assert.equal(remoteCalls.length, 4)
+})
+
+test('unconfigured review sharing does not alter the existing workbench', async t => {
+  const f = fixture(t, createArtifactSharing({}))
+  assert.deepEqual(await f.list(), [])
+  await f.request('', { action: 'list-artifact-shares' }, 503)
+  await f.request('', { action: 'publish-artifact' }, 503)
 })
 

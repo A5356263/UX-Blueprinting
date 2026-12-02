@@ -48,6 +48,12 @@ npm pack --dry-run --json --ignore-scripts
 
 `npm run pack:plugin` 默认递增补丁版本并写入 `package.json`，再将安装包输出到 `out/`。只需按当前版本生成验收包时加 `--no-bump`。生成后在 Harness 中选择对应的 `.tgz`。
 
+## 产物分享与评审
+
+页面规格可通过「分享评审」发布固定版本。另行启动 [评审网页和后台](apps/artifact-review/README.md)，然后在 DSH 宿主进程配置 `UXBP_REVIEW_BASE_URL`、`UXBP_REVIEW_PUBLISH_KEY` 和稳定的 `UXBP_REVIEW_IDEMPOTENCY_SECRET`，并重启宿主。三项配置不完整时，工作台的分享入口关闭。
+
+从已登记的页面规格打开预览并确认发布。「产物」页的「已发布」入口可以查回链接、确认状态或撤回。访客持链接在浏览器查看已发布版本并评论，链接可以转发。试用请使用经过发布者确认的脱敏规格。
+
 ## 页面生成
 
 `ux-proto-g` 1.3.2 随插件打包，包含发行件自带的 XFT Pack。页面规格登记后，可在同一任务选择「页面生成」。原型与构建回执写入任务目录下的 `ux-proto-g/`，工作台登记构建摘要。插件打包范围以 `package.json` 的 `files` 为准。
