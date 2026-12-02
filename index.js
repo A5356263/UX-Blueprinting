@@ -4,7 +4,7 @@ import { nameOf, readsOf, recommendNext, skillCatalog } from './runtime/orchestr
 import * as referenceReader from './runtime/reference-reader.js'
 
 export const name = 'ux-blueprinting'
-export const inject = ['connection', 'skills', 'tools', 'workspaceRegistry', 'sessionController', 'sessions']
+export const inject = ['connection', 'skills', 'tools', 'workspaceRegistry', 'sessionController', 'sessions', 'attachments']
 
 export function apply(ctx) {
   const entries = readBundledSkills()
@@ -17,6 +17,38 @@ export function apply(ctx) {
     recommend: (completed, current) => recommendNext(completed, current),
   }
   const workbench = createWorkbench(ctx, catalog)
+  ctx.effect(() => ctx.tools.register({
+    name: 'bind_design_request',
+    description: '在设计工作台消息中，先判定本轮是普通对话、当前需求续做或新需求。设计请求须在执行及登记产物前调用，返回本轮任务与材料。当前消息附件须按实际内容判断。',
+    parameters: {
+      type: 'object',
+      properties: {
+        decision: { type: 'string', enum: ['chat', 'continue', 'new'] },
+        skill: { type: 'string', description: '本轮 Skill ID。普通对话可省略' },
+      },
+      required: ['decision'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          decision: { type: 'string' },
+          turnSeq: { type: 'integer' },
+          taskId: { type: 'string' },
+          skill: { type: 'string' },
+          instruction: { type: 'string' },
+          materials: { type: 'array', items: { type: 'object', additionalProperties: true } },
+        },
+        required: ['decision', 'turnSeq'],
+        additionalProperties: false,
+      },
+      render: (_, value) => [{ type: 'text', text: value.decision === 'chat'
+        ? '本轮按普通对话回复。'
+        : value.instruction + '\n本任务附件引用：' + JSON.stringify(value.materials) }],
+    },
+    execute: (args, exec) => workbench.bindRequest(args, exec),
+  }))
   ctx.effect(() => ctx.tools.register({
     name: 'submit_design_artifact',
     description: '登记本轮完成的 Markdown 产物。模型完成产物后调用；插件按任务和 Skill 记录当前产物。prd-review 的审核记录和正式基线都使用 skill=prd-review，插件按 Markdown 类型分别保存。',
@@ -56,7 +88,7 @@ export function apply(ctx) {
       }],
     },
     execute(args, exec) {
-      return workbench.submit(args, exec?.agent?.id)
+      return workbench.submit(args, exec?.agent?.id, exec?.signal)
     },
   }))
   ctx.effect(() => ctx.tools.register({

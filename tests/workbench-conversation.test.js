@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { createWorkbench } from '../runtime/workbench.js'
+import { skillCatalog, nameOf, readsOf } from '../runtime/orchestration.js'
+
+function fixture(t) {
+  const path = mkdtempSync(join(tmpdir(), 'dsh-workbench-'))
+  t.after(() => rmSync(path, { recursive: true, force: true }))
+  const a = 'session-alpha', b = 'session-bravo'
+  const workspace = { id: 'test', path, sessionIds: [a, b] }
+  const logs = new Map([[a, []], [b, []]])
+  const log = (sid, type, data = {}) => logs.get(sid).push({ type, data, seq: logs.get(sid).length })
+  const base = join(path, 'spark-output', 'design-workbench')
+  const host = () => createWorkbench({
+    workspaceRegistry: { list: () => [workspace], get: () => workspace },
+    sessions: { get: id => ({ snapshotEvents: () => logs.get(id) }) },
+    attachments: { fileHostPath: ref => join(path, ref.name) },
+  }, { list: skillCatalog, name: nameOf, reads: readsOf })
+  let workbench = host()
+  async function request(query = '', body) {
+    const res = await workbench.fetch(new Request('http://localhost/workbench?workspace=test' + query, body ? {
+      method: 'POST', body: JSON.stringify({ workspaceId: 'test', ...body }), headers: { 'content-type': 'application/json' },
+    } : {}))
+    const value = await res.json()
+    assert.equal(res.status, 200, value.error)
+    return value
+  }
+  async function prepare(sid, text, options = {}) {
+    const payload = { action: 'prepare-send', requestId: randomUUID(), sessionId: sid, text, ...options }
+    const result = await request('', payload)
+    return { ...result, payload }
+  }
+  const turn = (sid, prepared, materials = []) => {
+    log(sid, 'turn/start')
+    log(sid, 'user/message', { source: { kind: 'user', rpcId: prepared.payload.requestId }, content: materials })
+    log(sid, 'user/message', { source: { kind: 'runtime-context' }, content: [] })
+  }
+  const bind = (sid, decision, skill) => workbench.bindRequest({ decision, skill }, { agent: { id: sid } })
+  const submit = (sid, taskId, skill, markdown) => workbench.submit({ taskId, skill, markdown }, sid)
+  const list = async () => (await request()).tasks
+  return { a, b, base, log, list, turn, prepare, bind, submit, request, reload: () => { workbench = host() } }
+}
+
+const spec = value => '# 页面生成规格：订单\n\n## 1. 页面摘要\n' + value +
+  '\n## 2. 生成范围\n## 3. 跨实体任务流程\n## 4. 订单'
+const review = '# PRD 审核记录\n\n状态：waiting_response\n\n## 需求初识\n订单\n## 审核结论\n权限待确认\n## 你还需要补充什么吗'
+const filePart = name => ({ type: 'file', attachment: { attachmentId: name, name, bytes: 12 } })
+
+test('空白和失败上传不建任务，普通对话保存回复，重试复用绑定', async t => {
+  const f = fixture(t)
+  assert.deepEqual(await f.list(), [])
+  const chat = await f.prepare(f.a, '你好')
+  assert.deepEqual(await f.list(), [])
+  f.turn(f.a, chat)
+  assert.equal((await f.bind(f.a, 'chat')).decision, 'chat')
+  f.log(f.a, 'assistant/message', { message: { content: [{ type: 'text', text: '你好！' }] } })
+  f.log(f.a, 'turn/end')
+  assert.equal((await f.request('&conversation=' + f.a + '&request=' + chat.payload.requestId)).messages.at(-1).text, '你好！')
+  const req = await f.prepare(f.a, '', { files: ['orders.md'] })
+  f.turn(f.a, req, [filePart('orders.md')])
+  const first = await f.bind(f.a, 'new', 'prd-review')
+  f.reload()
+  assert.equal((await f.request('', req.payload)).instruction, req.instruction)
+  assert.equal((await f.bind(f.a, 'new', 'prd-review')).taskId, first.taskId)
+  assert.equal((await f.list()).length, 1)
+  assert.equal(first.materials[0].attachment.name, 'orders.md')
+})
+
+test('两会话各自独立登记，同会话切换后旧任务保留', async t => {
+  const f = fixture(t)
+  f.turn(f.a, await f.prepare(f.a, '审核订单'))
+  const a = await f.bind(f.a, 'new', 'prd-review')
+  f.turn(f.b, await f.prepare(f.b, '审核订单'))
+  const b = await f.bind(f.b, 'new', 'prd-review')
+  assert.notEqual(a.taskId, b.taskId)
+  await Promise.all([f.submit(f.a, a.taskId, 'prd-review', review), f.submit(f.b, b.taskId, 'prd-review', review)])
+  f.log(f.a, 'turn/end')
+  f.turn(f.a, await f.prepare(f.a, '', { files: ['other-requirements.md'] }), [filePart('other-requirements.md')])
+  const switched = await f.bind(f.a, 'new', 'page-spec')
+  assert.notEqual(switched.taskId, a.taskId)
+  await assert.rejects(f.submit(f.a, a.taskId, 'prd-review', review), /轮次/)
+  assert.equal(readFileSync(join(f.base, a.taskId, 'prd-review-record.md'), 'utf8'), review)
+})
+
+test('同需求续做沿用任务、附件和原型目录，晚到的旧轮不能覆盖文件', async t => {
+  const f = fixture(t)
+  const oldRequest = await f.prepare(f.a, '订单页面', { files: ['prd-v1.md'] })
+  f.turn(f.a, oldRequest, [filePart('prd-v1.md')])
+  const a = await f.bind(f.a, 'new', 'page-spec')
+  await f.submit(f.a, a.taskId, 'page-spec', spec('旧规则'))
+  const late = f.submit(f.a, a.taskId, 'page-spec', spec('晚到的旧规则'))
+  f.log(f.a, 'turn/end')
+  f.turn(f.a, await f.prepare(f.a, '', { taskId: a.taskId, files: ['prd-v2.md'] }), [filePart('prd-v2.md')])
+  await assert.rejects(late, /轮次|切换/)
+  const revised = await f.bind(f.a, 'continue', 'page-spec')
+  assert.equal(revised.taskId, a.taskId)
+  assert.deepEqual(revised.materials.map(item => item.attachment.name), ['prd-v1.md', 'prd-v2.md'])
+  await f.submit(f.a, a.taskId, 'page-spec', spec('新规则'))
+  assert.equal(readFileSync(join(f.base, a.taskId, 'page-spec.md'), 'utf8'), spec('新规则'))
+  f.log(f.a, 'turn/end')
+  f.turn(f.a, oldRequest, [filePart('prd-v1.md')])
+  await assert.rejects(f.submit(f.a, a.taskId, 'page-spec', spec('重新投递的旧规则')), /轮次/)
+  assert.equal(readFileSync(join(f.base, a.taskId, 'page-spec.md'), 'utf8'), spec('新规则'))
+  f.log(f.a, 'turn/end')
+  const prototype = join(f.base, a.taskId, 'ux-proto-g')
+  mkdirSync(prototype)
+  writeFileSync(join(prototype, 'page.tsx'), 'existing')
+  f.turn(f.a, await f.prepare(f.a, '改一下按钮', { taskId: a.taskId }))
+  const resumed = await f.bind(f.a, 'continue', 'ux-proto-g')
+  assert.equal(resumed.taskId, a.taskId)
+  assert.match(resumed.instruction, /本轮已登记上游产物：.*page-spec.md/)
+  assert.equal(readFileSync(join(prototype, 'page.tsx'), 'utf8'), 'existing')
+  assert.equal((await f.list()).length, 1)
+})
+
+test('新版审核使上一版基线和页面规格过期，完成更新后可继续生成', async t => {
+  const f = fixture(t)
+  const headings = ['背景与目标', '功能与变更清单', '谁能做什么', '每件事怎么完成',
+    '要遵守什么规则', '会出现哪些状态', '遇到特殊情况怎么办', '会影响哪些记录和系统',
+    '这次明确不做什么', '体验定案', '做成后应该看到什么结果']
+  const baseline = rules => '# 正式需求基线\n\n基线状态：formal\n' + rules + '\n' +
+    headings.map((title, i) => '## §' + (i + 1) + ' ' + title).join('\n')
+  const begin = async (text, skill, decision) => {
+    f.turn(f.a, await f.prepare(f.a, text))
+    return f.bind(f.a, decision, skill)
+  }
+  const { taskId } = await begin('审核订单', 'prd-review', 'new')
+  await f.submit(f.a, taskId, 'prd-review', baseline('旧规则'))
+  f.log(f.a, 'turn/end')
+  await begin('生成页面规格', 'page-spec', 'continue')
+  await f.submit(f.a, taskId, 'page-spec', spec('旧规格'))
+  f.log(f.a, 'turn/end')
+  await begin('重新审核新版订单要求', 'prd-review', 'continue')
+  await f.submit(f.a, taskId, 'prd-review', review)
+  const pending = await f.request('&task=' + taskId)
+  assert.equal(pending.pending.key, 'prd-review-record')
+  assert.equal(pending.manifest.skills['prd-review'].stale, true)
+  assert.equal(pending.manifest.skills['page-spec'].stale, true)
+  f.log(f.a, 'turn/end')
+  await assert.rejects(begin('先出规格', 'page-spec', 'continue'), /基线已过期/)
+  f.log(f.a, 'turn/end')
+  await begin('批准新版条款', 'prd-review', 'continue')
+  await f.submit(f.a, taskId, 'prd-review', baseline('新规则'))
+  f.log(f.a, 'turn/end')
+  const resumed = await begin('按新基线出规格', 'page-spec', 'continue')
+  assert.equal(resumed.taskId, taskId)
+  assert.match(resumed.instruction, /本轮已登记上游产物：.*prd-review.md/)
+})
+

@@ -235,6 +235,11 @@ window.__ModuleLoader__.load({
       skill: 'Skill',
       session: 'Conversation',
       newSession: 'New conversation',
+      conversation: 'Conversation',
+      you: 'You',
+      assistant: 'Assistant',
+      sendFailed: 'Message could not be sent',
+      reusePrototype: 'Choose a prototype to reuse',
       attach: 'Files',
       placeholder: 'Describe the task, or paste a path / URL…',
       execute: 'Run task',
@@ -291,7 +296,7 @@ window.__ModuleLoader__.load({
       awaiting: 'Pending confirmation',
       awaitingOutput: 'Awaiting output',
       viewPending: 'View pending item',
-      startNextSkill: 'Start',
+      startNextSkill: 'Select',
       backToSkills: 'Back to skills',
       skillWhen: 'When to use it',
       skillInput: 'What to prepare',
@@ -364,6 +369,11 @@ window.__ModuleLoader__.load({
       skill: '技能',
       session: '会话',
       newSession: '新会话',
+      conversation: '对话',
+      you: '你',
+      assistant: '助手',
+      sendFailed: '发送失败',
+      reusePrototype: '选择要复用的原型',
       attach: '文件',
       placeholder: '描述这次任务，或直接贴路径 / URL……',
       execute: '执行任务',
@@ -420,7 +430,7 @@ window.__ModuleLoader__.load({
       awaiting: '待确认',
       awaitingOutput: '待产出',
       viewPending: '查看待确认项',
-      startNextSkill: '开始执行',
+      startNextSkill: '选用',
       backToSkills: '返回技能画布',
       skillWhen: '什么时候用',
       skillInput: '需要准备什么',
@@ -696,6 +706,11 @@ window.__ModuleLoader__.load({
       .uxbp-output-row > span { overflow-wrap: anywhere; }
       .uxbp-output-row > svg { width: 13px; height: 13px; color: var(--muted); }
       .uxbp-output-row > svg:first-child { color: #216b51; }
+      .uxbp-conversation { max-height: min(220px, 30vh); overflow: auto; display: grid; gap: 8px;
+        padding: 8px 12px; font-size: 13px; }
+      .uxbp-conversation > div { background: var(--soft); border-radius: 8px; padding: 6px 10px; }
+      .uxbp-conversation p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .uxbp-composer-tags { display: flex; flex-wrap: wrap; gap: 4px; align-self: center; width: min(440px, 100%); }
       .uxbp-finish-dialog { width: min(370px, calc(100% - 32px)); padding: 20px; border: .5px solid var(--line); border-radius: 16px;
         color: var(--ink); background: var(--card); box-shadow: var(--shadow); }
       .uxbp-finish-dialog::backdrop { background: rgb(20 23 26 / .27); }
@@ -981,7 +996,7 @@ window.__ModuleLoader__.load({
       .uxbp-sediment-card-head strong { font-size: 14px; line-height: 21px; font-weight: 600; }
       .uxbp-sediment-skills { margin-top: auto; color: var(--muted); font-size: 12px; line-height: 18px; }
       .uxbp-sediment-table { flex: 1; min-height: 0; overflow: auto; border: .5px solid var(--line); border-radius: 16px; background: var(--card); }
-      .uxbp-sediment-table-head, .uxbp-sediment-row { display: grid; grid-template-columns: minmax(0, 1.7fr) 90px minmax(0, 1fr) 112px;
+      .uxbp-sediment-table-head, .uxbp-sediment-row { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) 112px;
         gap: 14px; align-items: center; width: 100%; padding: 0 16px; }
       .uxbp-sediment-table-head { position: sticky; top: 0; z-index: 1; min-height: 38px; color: var(--muted);
         font-size: 11px; background: var(--card); border-bottom: .5px solid var(--line); }
@@ -989,7 +1004,6 @@ window.__ModuleLoader__.load({
         background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
       .uxbp-sediment-row:last-child { border-bottom: 0; }
       .uxbp-sediment-row:hover { background: var(--soft); }
-      .uxbp-sediment-row > .uxbp-status { justify-self: start; white-space: nowrap; }
       .uxbp-sediment-task { min-width: 0; }
       .uxbp-sediment-task strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
       .uxbp-sediment-task span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; }
@@ -1571,8 +1585,6 @@ window.__ModuleLoader__.load({
       const [overviewError, setOverviewError] = useState(false)
       const [latestRun, setLatestRun] = useState(null)
       const [handoff, setHandoff] = useState(null)
-      const [finishPrompt, setFinishPrompt] = useState(null)
-      const [finishing, setFinishing] = useState(false)
       const [sessionId, setSessionId] = useState('')
       const [tab, setTab] = useState('task')
       const [text, setText] = useState('')
@@ -1582,7 +1594,6 @@ window.__ModuleLoader__.load({
       const [sending, setSending] = useState(false)
       const [running, setRunning] = useState(false)
       const [search, setSearch] = useState('')
-      const [filter, setFilter] = useState('all')
       const [openMenu, setOpenMenu] = useState('')
       const [menuWorkspace, setMenuWorkspace] = useState('')
       const [menuSessions, setMenuSessions] = useState([])
@@ -1603,19 +1614,22 @@ window.__ModuleLoader__.load({
       const [prototypeOpening, setPrototypeOpening] = useState(false)
       const [prototypeResult, setPrototypeResult] = useState(null)
       const [messageText, setMessageText] = useState('')
+      const [messageFiles, setMessageFiles] = useState([])
+      const [conversation, setConversation] = useState([])
+      const [sentRequest, setSentRequest] = useState(null)
+      const [prototypeChoice, setPrototypeChoice] = useState(null)
+      const retrySend = useRef(null)
       const [messageSending, setMessageSending] = useState(false)
       const canvasRef = useRef(null)
       const sedimentRef = useRef(null)
       const canvasScroll = useRef({ left: 0, top: 0 })
       const sedimentScroll = useRef(0)
       const inputRef = useRef(null)
-      const binding = useRef(null)
       const overviewRefresh = useRef(() => {})
       const loadVersion = useRef(0)
       const requestedTask = useRef('')
       const browseReturn = useRef(null)
       const workspaceRef = useRef(workspace)
-      const finishDialog = useRef(null)
       const reuseDialog = useRef(null)
       const reuseResolve = useRef(null)
       const [reusePrompt, setReusePrompt] = useState(null)
@@ -1623,7 +1637,6 @@ window.__ModuleLoader__.load({
       const [reuseSearch, setReuseSearch] = useState('')
       const [reuseAnalysis, setReuseAnalysis] = useState(null)
       const [reuseBusy, setReuseBusy] = useState(false)
-      const shownNotices = useRef(new Set())
       const submitting = useRef(false)
       const drag = useRef({ down: false, moved: false, x: 0, y: 0, left: 0, top: 0 })
       const refreshRef = useRef(() => {})
@@ -1634,7 +1647,6 @@ window.__ModuleLoader__.load({
       workspaceRef.current = workspace
       const leftView = viewMode === 'guide' || viewMode === 'skill-detail' ? viewMode
         : viewMode === 'detail' && task ? 'detail' : tab === 'sediment' ? 'sediment' : 'canvas'
-      const readingGuide = leftView === 'guide' || (leftView === 'skill-detail' && skillFromGuide)
 
       useLayoutEffect(() => {
         if (leftView === 'canvas') canvasRef.current?.scrollTo(canvasScroll.current)
@@ -1649,7 +1661,6 @@ window.__ModuleLoader__.load({
       }
       const taskId = task?.id ?? ''
       const selectedArtifact = artifacts.find(item => item.key === selectedArtifactKey) ?? null
-      const statusLabel = status => status === 'active' ? t('active') : status === 'paused' ? t('paused') : t('completed')
       const latest = overview?.workspace === workspace ? overview.task : null
       const latestSessionId = latest?.sessionId
       const latestRunning = latestRun?.id === latestSessionId ? latestRun?.running : null
@@ -1662,16 +1673,9 @@ window.__ModuleLoader__.load({
         { label: '基础能力', items: catalog.filter(item => groupOf(item) === 3) },
       ].map(group => ({ ...group, poses: cardPoses(group.items) }))
       const filteredTasks = tasks.filter(item => {
-        if (filter !== 'all' && item.status !== filter) return false
         const query = search.trim().toLowerCase()
-        return !query || item.title.toLowerCase().includes(query) || item.id.toLowerCase().includes(query)
+        return !query || item.title.toLowerCase().includes(query)
       })
-      const counts = {
-        all: tasks.length,
-        active: tasks.filter(item => item.status === 'active').length,
-        paused: tasks.filter(item => item.status === 'paused').length,
-        completed: tasks.filter(item => item.status === 'completed').length,
-      }
 
       function save(value) {
         try {
@@ -1799,7 +1803,6 @@ window.__ModuleLoader__.load({
         try { ref = sessions.retain(sessionId, { source: 'controllerOperation' }) } catch (e) { setError(e.message); return }
         ref.ready.then(value => {
           if (disposed) return
-          binding.current = value
           const update = () => {
             if (disposed) return
             setRunning(Boolean(value.session.getSnapshot().running))
@@ -1815,7 +1818,6 @@ window.__ModuleLoader__.load({
           clearTimeout(refreshTimer)
           if (offEvents) offEvents()
           if (offSession) offSession()
-          binding.current = null
           try { ref?.release() } catch {}
         }
       }, [sessionId, taskId])
@@ -1840,29 +1842,6 @@ window.__ModuleLoader__.load({
         }).catch(() => {})
         return () => { disposed = true; unsubscribe?.(); ref.release() }
       }, [workspace, latestSessionId])
-
-      useEffect(() => {
-        const item = overview?.finish
-        if (!item || !latest || latestBusy || finishPrompt || artifactEditing || overviewError || readingGuide) return
-        const key = STORAGE_KEY + ':finish:' + encodeURIComponent(workspace) + ':' + latest.id + ':' + item.skill
-        if (shownNotices.current.has(key)) return
-        try { if (localStorage.getItem(key)) return } catch {}
-        shownNotices.current.add(key)
-        try { localStorage.setItem(key, '1') } catch {}
-        setFinishPrompt({ workspace, taskId: latest.id, roundId: latest.round?.id, label: item.label })
-      }, [workspace, overview, latestBusy, finishPrompt, artifactEditing, overviewError, readingGuide])
-
-      useEffect(() => {
-        const dialog = finishDialog.current
-        if (finishPrompt && dialog && !dialog.open) dialog.showModal()
-      }, [finishPrompt])
-
-      useEffect(() => {
-        if (finishPrompt && overview?.workspace === workspace &&
-            (latest?.id !== finishPrompt.taskId || latest?.round?.id !== finishPrompt.roundId || !overview.finish)) {
-          setFinishPrompt(null)
-        }
-      }, [workspace, overview, finishPrompt])
 
       useEffect(() => {
         if (!task?.id || !selectedArtifactKey || selectedArtifact?.missing) {
@@ -1936,7 +1915,15 @@ window.__ModuleLoader__.load({
 
       function chooseSession(wsId, sid) {
         if (!wsId) return
-        if (task && (wsId !== workspace || sid !== task.sessionId)) return
+        if (submitting.current || artifactSaving) return
+        if (task && sid !== task.sessionId) {
+          clearTask()
+          browseReturn.current = null
+          setHandoff(null)
+        }
+        setSentRequest(null)
+        setPrototypeChoice(null)
+        setTab('task')
         setOpenMenu('')
         if (wsId !== workspace) {
           setWorkspace(wsId)
@@ -1947,20 +1934,15 @@ window.__ModuleLoader__.load({
           save({ workspace: wsId, sessionId: sid || '', activeTaskId: '', viewMode: 'canvas' })
         } else {
           setSessionId(sid || '')
-          save({ workspace, sessionId: sid || '', activeTaskId: task?.id ?? '' })
+          save({ workspace, sessionId: sid || '', activeTaskId: sid === task?.sessionId ? task.id : '' })
         }
       }
 
       function useSkill(skillId) {
         if (submitting.current) return
-        if (task) {
-          clearTask()
-          browseReturn.current = null
-          setSessionId('')
-          save({ workspace, sessionId: '', activeTaskId: '', viewMode: 'canvas', tab: 'task' })
-        }
         setHandoff(null)
         setSkill(skillId)
+        setPrototypeChoice(null)
         if (leftView !== 'detail') setTab('task')
         inputRef.current?.focus()
       }
@@ -1976,7 +1958,7 @@ window.__ModuleLoader__.load({
         clearTask()
         browseReturn.current = null
         setHandoff(null); setTasks([]); setConversations([]); setSessionId('')
-        setViewMode('canvas'); setOpenMenu(''); setFinishPrompt(null)
+        setViewMode('canvas'); setOpenMenu('')
         save({ workspace: id, sessionId: '', activeTaskId: '', viewMode: 'canvas' })
       }
 
@@ -1992,7 +1974,6 @@ window.__ModuleLoader__.load({
           clearTask()
           browseReturn.current = null
           setHandoff(null)
-          setFinishPrompt(null)
           setViewMode('canvas')
           save({ workspace, activeTaskId: '', viewMode: 'canvas' })
         } catch (e) {
@@ -2072,7 +2053,7 @@ window.__ModuleLoader__.load({
             h('input', { className: 'uxbp-reuse-search', type: 'search', value: reuseSearch,
               'aria-label': '搜索历史原型', placeholder: '搜索历史原型', onChange: event => setReuseSearch(event.target.value) }),
             h('div', { className: 'uxbp-reuse-list' }, candidates.length ? candidates.map(item =>
-              option(item.id, item.title, item.id + (item.stale ? ' · 上游已更新，可作底稿' : ''), byId.get(item.id)))
+              option(item.id, item.title, item.stale ? '上游已更新，可作底稿' : '', byId.get(item.id)))
               : h('small', null, '没有找到匹配的原型')),
             h('button', { type: 'button', className: 'uxbp-btn', disabled: reuseBusy,
               title: '使用当前模型比较本轮输入、文本节选和近期候选摘要',
@@ -2087,65 +2068,90 @@ window.__ModuleLoader__.load({
                 : { mode: 'new' }) }, '确认并执行')))
       }
 
-      async function execute() {
-        if (submitting.current || !workspace || !skill || (!text.trim() && !files.length && !canHandoff)) return
+
+      async function sendConversation(detail = false) {
+        const draft = detail ? messageText : text
+        const attachments = detail ? messageFiles : files
+        if (submitting.current || !workspace || (!draft.trim() && !attachments.length && (detail || !canHandoff))) return
+        const target = detail || canHandoff ? task : null
+        const picked = detail ? '' : skill
         submitting.current = true
-        setSending(true)
+        const setBusy = detail ? setMessageSending : setSending
+        setBusy(true)
         setError('')
         try {
-          const prototype = skill === 'ux-proto-g' ? await choosePrototype(task?.id, text, files) : undefined
-          if (skill === 'ux-proto-g' && !prototype) return
-          const targetSession = task?.sessionId || await ensureSession()
-          let current = task
-          if (current?.status === 'completed') throw new Error('任务已完成，请先恢复任务再执行')
-          if (current?.status === 'paused') {
-            const data = await api(null, { action: 'resume', workspaceId: workspace, taskId: current.id })
-            current = data.task
-            setTask(current)
+          const sid = target?.sessionId || await ensureSession()
+          const prototype = picked === 'ux-proto-g' ? prototypeChoice : null
+          const signature = JSON.stringify([workspace, sid, target?.id, picked, draft, prototype])
+          let attempt = retrySend.current
+          if (attempt?.signature !== signature || attempt?.attachments !== attachments) {
+            attempt = { signature, attachments, id: crypto.randomUUID(), uploaded: [], prototype }
+            retrySend.current = attempt
           }
-          let prompt
-          if (!current) {
-            const data = await api(null, {
-              action: 'create-task', workspaceId: workspace, sessionId: targetSession, skill,
-              text, fileName: files[0]?.name, prototype,
-            })
-            current = data.task
-            prompt = data.prompt
-            setTask(current)
-            setTasks(items => [current, ...items.filter(item => item.id !== current.id)])
-            setSessionId(targetSession)
-            save({ workspace, sessionId: targetSession, activeTaskId: current.id })
-          } else {
-            const data = await api(null, { action: 'prompt', workspaceId: workspace, taskId: current.id, skill,
-              text, fileName: files[0]?.name, prototype })
-            current = data.task ?? current
-            prompt = data.prompt
+          for (let i = attempt.uploaded.length; i < attachments.length; i++) {
+            attempt.uploaded.push(await uploadFile(sid, attachments[i]))
           }
-          const ref = sessions.retain(targetSession, { source: 'controllerOperation' })
-          const value = await ref.ready
+          const { instruction } = await api(null, { action: 'prepare-send', workspaceId: workspace,
+            sessionId: sid, requestId: attempt.id, taskId: target?.id, text: draft, skill: picked,
+            artifactKey: detail ? selectedArtifactKey : undefined, files: attachments.map(file => file.name),
+            prototype: attempt.prototype })
+          const ref = sessions.retain(sid, { source: 'controllerOperation' })
           try {
-            const content = []
-            for (const file of files) content.push(await uploadFile(targetSession, file))
-            content.push({ type: 'text', text: prompt })
-            const result = await value.session.prompt(content, 'queue')
-            if (result?.ok === false) throw new Error(result.error?.message || '执行失败')
+            const value = await ref.ready
+            const result = await value.session.prompt([...attempt.uploaded, { type: 'text', text: instruction }],
+              'queue', undefined, attempt.id)
+            if (result?.ok === false) throw new Error(result.error?.message || t('sendFailed'))
           } finally { ref.release() }
-          setText('')
-          setFiles([])
-          setSkill('')
-          setHandoff(null)
-          browseReturn.current = null
-          setViewMode('detail')
-          setDetailOrigin('task')
-          save({ workspace, sessionId: targetSession, activeTaskId: current.id, viewMode: 'detail', detailOrigin: 'task' })
-          await loadTask(current.id)
-          await loadWorkspaceData(workspace)
+          retrySend.current = null
+          if (workspaceRef.current !== workspace) return
+          setSentRequest({ workspace, sessionId: sid, id: attempt.id, origin: detail ? detailOrigin : 'task' })
+          if (detail) { setMessageText(''); setMessageFiles([]) }
+          else { setText(''); setFiles([]); setSkill(''); setHandoff(null); setPrototypeChoice(null) }
+          save({ workspace, sessionId: sid })
         } catch (e) {
-          setError(e.message)
-        } finally {
-          submitting.current = false
-          setSending(false)
+          if (workspaceRef.current === workspace) setError(e.message)
+        } finally { submitting.current = false; setBusy(false) }
+      }
+
+      useEffect(() => {
+        setConversation([])
+        if (!workspace || !sessionId) return
+        const request = sentRequest?.workspace === workspace && sentRequest.sessionId === sessionId ? sentRequest : null
+        const controller = new AbortController()
+        let loading = false
+        let opened = false
+        const refresh = async () => {
+          if (loading || controller.signal.aborted) return
+          loading = true
+          try {
+            const data = await api({ workspace, conversation: sessionId,
+              ...(request ? { request: request.id } : {}), ...(taskId ? { conversationTask: taskId } : {}) },
+              null, controller.signal)
+            if (controller.signal.aborted) return
+            setConversation(data.messages ?? [])
+            const id = data.binding?.taskId
+            if (id && request && !opened && (requestedTask.current !== id || viewMode !== 'detail')) {
+              opened = true
+              if (!await loadTask(id) || controller.signal.aborted) return
+              setDetailOrigin(request.origin)
+              setViewMode('detail')
+              save({ workspace, sessionId, activeTaskId: id, viewMode: 'detail', detailOrigin: request.origin })
+              await loadWorkspaceData(workspace)
+            }
+          } catch { /* a transient read failure is retried on the next refresh */ }
+          finally { loading = false }
         }
+        void refresh()
+        const timer = setInterval(refresh, 1500)
+        return () => { controller.abort(); clearInterval(timer) }
+      }, [workspace, sessionId, taskId, sentRequest])
+
+      function renderConversation() {
+        if (!conversation.length) return null
+        return h('div', { className: 'uxbp-conversation', 'aria-label': t('conversation') },
+          ...conversation.map((message, i) => h('div', { key: i, 'data-role': message.role },
+            h('strong', null, t(message.role === 'user' ? 'you' : 'assistant')),
+            h('p', null, message.text))))
       }
 
       async function action(name, payload = {}, target = task) {
@@ -2169,10 +2175,12 @@ window.__ModuleLoader__.load({
         if (artifactSaving || messageSending || sending) return
         if (artifactEditing && artifactDraft !== artifactContent && !window.confirm('放弃未保存的修改？')) return
         try {
+          setSentRequest(null)
           if (!await loadTask(item.id, artifactKey)) return
           browseReturn.current ??= { taskId, sessionId }
           cancelEdit()
           setMessageText('')
+          setMessageFiles([])
           setHandoff(null)
           setDetailOrigin(origin)
           setViewMode('detail')
@@ -2212,24 +2220,10 @@ window.__ModuleLoader__.load({
         } catch (e) { setError(e.message) }
       }
 
-      async function respondToFinish(complete) {
-        if (!finishPrompt || finishing) return
-        if (complete) {
-          if (latestBusy || !overview?.finish || latest?.id !== finishPrompt.taskId ||
-              latest?.round?.id !== finishPrompt.roundId || finishPrompt.workspace !== workspace) return
-          setError('')
-          setFinishing(true)
-          const ended = await action('complete', {}, latest)
-          setFinishing(false)
-          if (!ended) return
-        }
-        finishDialog.current?.close()
-        setFinishPrompt(null)
-      }
-
       async function backToCanvas() {
         if (artifactEditing && artifactDraft !== artifactContent && !window.confirm('放弃未保存的修改？')) return
         cancelEdit()
+        setSentRequest(null)
         const returnTo = browseReturn.current
         if (returnTo) {
           browseReturn.current = null
@@ -2288,40 +2282,6 @@ window.__ModuleLoader__.load({
           setArtifactError(e.message)
         } finally {
           setArtifactSaving(false)
-        }
-      }
-
-      async function sendMessage() {
-        if (!task || task.status !== 'active' || messageSending || !messageText.trim()) return
-        setMessageSending(true)
-        setError('')
-        const content = messageText
-        try {
-          const prototypeSkill = (selectedArtifact?.skill ?? task.lastSkill) === 'ux-proto-g'
-          const prototype = prototypeSkill ? await choosePrototype(task.id, content) : undefined
-          if (prototypeSkill && !prototype) return
-          const data = await api(null, {
-            action: 'message', workspaceId: workspace, taskId: task.id,
-            artifactKey: selectedArtifactKey, text: content, prototype,
-          })
-          const ref = sessions.retain(task.sessionId, { source: 'controllerOperation' })
-          const value = await ref.ready
-          try {
-            const result = await value.session.prompt([{ type: 'text', text: data.prompt ?? content }], 'queue')
-            if (result?.ok === false) throw new Error(result.error?.message || '发送失败')
-          } finally { ref.release() }
-          setMessageText('')
-          const resultTask = data.task ?? task
-          if (resultTask.id !== task.id) {
-            save({ workspace, sessionId: resultTask.sessionId, activeTaskId: resultTask.id, viewMode: 'detail' })
-            await loadTask(resultTask.id)
-            await loadWorkspaceData(workspace)
-          } else await loadTask(task.id, undefined, true)
-          overviewRefresh.current()
-        } catch (e) {
-          setError(e.message)
-        } finally {
-          setMessageSending(false)
         }
       }
 
@@ -2573,21 +2533,10 @@ window.__ModuleLoader__.load({
             h('div', { className: 'uxbp-overview-top' },
               h('div', { className: 'uxbp-taskline' },
                 h('h2', null, latest?.title ?? t('latestTask')),
-                latest && h('span', { className: 'uxbp-status' }, t('latestTask'))),
-              latest && !closed && h('div', { className: 'uxbp-picker uxbp-overview-actions' },
-                h('button', { type: 'button', className: 'uxbp-btn', 'aria-label': t('taskActions'),
-                  'aria-expanded': openMenu === 'task-actions',
-                  onClick: () => setOpenMenu(openMenu === 'task-actions' ? '' : 'task-actions') },
-                h(Icon, { path: 'M5 12h.1m6.9 0h.1m6.9 0h.1' })),
-                openMenu === 'task-actions' && h('div', { className: 'uxbp-menu' },
-                  h('button', { type: 'button', className: 'uxbp-option', disabled: latestBusy,
-                    onClick: () => { setOpenMenu(''); void action(paused ? 'resume' : 'pause', {}, latest) } }, t(paused ? 'resume' : 'pause')),
-                  h('button', { type: 'button', className: 'uxbp-option', disabled: latestBusy,
-                    onClick: () => { setOpenMenu(''); void action('complete', {}, latest) } }, t('finishTask'))))),
+                latest && h('span', { className: 'uxbp-status' }, t('latestTask')))),
             latest && h('div', { className: 'uxbp-overview-meta' },
-              h('div', { className: 'uxbp-meta' }, latest.id,
-                h('time', { dateTime: latest.createdAt }, formatWhen(latest.createdAt))),
-              h('span', { className: 'uxbp-task-state', 'data-status': latest.status }, statusLabel(latest.status))),
+              h('div', { className: 'uxbp-meta' },
+                h('time', { dateTime: latest.createdAt }, formatWhen(latest.createdAt)))),
             latest && (leftView !== 'detail' || taskId !== latest.id) &&
               h('button', { type: 'button', className: 'uxbp-use uxbp-view-task', disabled: sending || artifactSaving || messageSending,
                 onClick: () => void openTask(latest, undefined, origin) }, t('viewTaskDetail'))),
@@ -2705,47 +2654,49 @@ window.__ModuleLoader__.load({
                 h(Icon, { path: 'M20 12H4m6-6-6 6 6 6' }),
                 detailOrigin === 'sediment' ? t('backToSediment') : t('backToTasks')),
               h('div', { className: 'uxbp-detail-actions' },
-                task.status === 'active'
-                  ? h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void action('pause') }, t('pause'))
-                  : h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void action('resume') }, t('resume')),
-                h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void action('complete'),
-                  disabled: task.status === 'completed' || running || messageSending }, t('finishTask')),
                 h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void rename() }, t('rename')))),
             h('div', { className: 'uxbp-detail-summary' },
               h('div', { className: 'uxbp-detail-heading' },
                 h('h1', null, task.title || t('taskName')),
-                h('p', null, task.id + ' · ' + formatWhen(task.createdAt))),
+                h('p', null, formatWhen(task.createdAt))),
               artifactSteps),
             executing && !showExecutionInBody && h('p', { className: 'uxbp-running-note uxbp-running-summary', role: 'status' },
               t('runningTask'), ' ', executionLink)),
           artifactPanel,
+          renderConversation(),
+          messageFiles.length > 0 && h('div', { className: 'uxbp-composer-tags' },
+            ...messageFiles.map((file, i) => h('span', { className: 'uxbp-chip', key: i }, file.name,
+              h('button', { type: 'button', disabled: messageSending, 'aria-label': t('remove') + ' ' + file.name,
+                onClick: () => setMessageFiles(items => items.filter((_, index) => i !== index)) }, '×')))),
           h('div', { className: 'uxbp-detail-composer' },
+            h('label', { className: 'uxbp-btn uxbp-up' }, t('attach'),
+              h('input', { type: 'file', multiple: true, disabled: messageSending, onChange: event => {
+                const picked = Array.from(event.currentTarget.files ?? [])
+                setMessageFiles(items => [...items, ...picked])
+                event.currentTarget.value = ''
+              } })),
             h('textarea', {
               rows: 1, 'aria-label': t('detailPlaceholder'),
-              value: messageText, placeholder: task.status === 'active' ? t('detailPlaceholder') : t('detailDisabled'),
-              disabled: task.status !== 'active' || messageSending,
+              value: messageText, placeholder: t('detailPlaceholder'),
+              disabled: messageSending,
               onChange: event => setMessageText(event.target.value),
               onKeyDown: event => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault()
-                  void sendMessage()
+                  void sendConversation(true)
                 }
               },
             }),
             h('button', {
               type: 'button', className: 'uxbp-btn uxbp-primary uxbp-run', title: t('send'), 'aria-label': t('send'),
-              disabled: task.status !== 'active' || messageSending || !messageText.trim(),
-              onClick: () => void sendMessage(),
+              disabled: messageSending || (!messageText.trim() && !messageFiles.length),
+              onClick: () => void sendConversation(true),
             }, h(Icon, { path: 'M12 19V5m-6 6 6-6 6 6' }))))
       }
 
       function renderSedimentPage() {
         return h('section', { className: 'uxbp-sediment-page' },
           h('div', { className: 'uxbp-sediment-head' },
-            h('div', { className: 'uxbp-seg' },
-              ...['all', 'active', 'paused', 'completed'].map(item => h('button', {
-                key: item, type: 'button', 'data-on': filter === item, 'aria-pressed': filter === item, onClick: () => setFilter(item),
-              }, (item === 'all' ? t('all') : statusLabel(item)) + ' ', h('span', { className: 'uxbp-seg-count' }, counts[item])))),
             h('label', { className: 'uxbp-search' },
               h(Icon, { path: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.4-4.4' }),
               h('input', { placeholder: t('searchTasks'), value: search, onChange: event => setSearch(event.target.value) }))),
@@ -2755,7 +2706,6 @@ window.__ModuleLoader__.load({
           },
             h('div', { className: 'uxbp-sediment-table-head' },
               h('span', null, t('taskName')),
-              h('span', null, t('status')),
               h('span', null, t('skill')),
               h('span', null, t('recordedAt'))),
             filteredTasks.length === 0
@@ -2764,9 +2714,7 @@ window.__ModuleLoader__.load({
                   key: item.id, type: 'button', className: 'uxbp-sediment-row', onClick: () => void openTask(item),
                 },
                 h('span', { className: 'uxbp-sediment-task' },
-                  h('strong', null, item.title),
-                  h('span', null, item.id)),
-                h('span', { className: 'uxbp-status', 'data-status': item.status }, statusLabel(item.status)),
+                  h('strong', null, item.title)),
                 h('span', { className: 'uxbp-sediment-skill' }, (item.skills ?? []).map(nameOf).join(' → ') || '—'),
                 h('span', { className: 'uxbp-sediment-time' }, formatWhen(item.updatedAt || item.createdAt))))))
       }
@@ -2800,7 +2748,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'uxbp-sessionpane' },
                   h('div', { className: 'uxbp-menu-title' }, t('session')),
                   h('button', {
-                    type: 'button', className: 'uxbp-option uxbp-new-session', disabled: Boolean(task),
+                    type: 'button', className: 'uxbp-option uxbp-new-session', disabled: submitting.current,
                     onClick: () => chooseSession(menuWorkspace, ''),
                   }, '+ ' + t('newSession')),
                   menuLoading && h('p', { className: 'uxbp-empty' }, '…'),
@@ -2808,7 +2756,7 @@ window.__ModuleLoader__.load({
                   ...menuSessions.map(item => h('button', {
                     key: item.id, type: 'button', className: 'uxbp-option',
                     'data-on': menuWorkspace === workspace && item.id === sessionId,
-                    disabled: Boolean(task) && (menuWorkspace !== workspace || item.id !== task.sessionId),
+                    disabled: submitting.current,
                     onClick: () => chooseSession(menuWorkspace, item.id),
                   }, item.title))))),
             h('button', { type: 'button', className: 'uxbp-btn uxbp-icon', title: t('refreshTasks'), 'aria-label': t('refreshTasks'),
@@ -2866,12 +2814,13 @@ window.__ModuleLoader__.load({
                       type: 'button', 'aria-label': t('remove') + ' ' + file.name, title: t('remove'),
                       onClick: () => setFiles(items => items.filter((_, i) => i !== index)),
                     }, '×')))),
+                renderConversation(),
                 h('textarea', {
                   ref: inputRef, className: 'uxbp-input', value: text, placeholder: t('placeholder'), disabled: sending,
                   onChange: event => setText(event.target.value),
                   onKeyDown: event => {
                     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                      event.preventDefault(); void execute()
+                      event.preventDefault(); void sendConversation()
                     }
                   },
                 }),
@@ -2886,14 +2835,16 @@ window.__ModuleLoader__.load({
                       h('span', null, t('attach'))),
                     h('button', { type: 'button', className: 'uxbp-btn', disabled: !sessionId, onClick: () => sessionId && uiWorkspace.openSession(sessionId) }, t('enter'))),
                   h('div', { className: 'uxbp-tools-right' },
-                    h('button', { type: 'button', className: 'uxbp-btn uxbp-primary uxbp-run',
-                      title: t(running ? 'pause' : 'execute'), 'aria-label': t(running ? 'pause' : 'execute'),
-                      disabled: !running && (sending || !skill || (!text.trim() && !files.length && !canHandoff)),
+                    skill === 'ux-proto-g' && h('button', { type: 'button', className: 'uxbp-btn', disabled: sending,
                       onClick: async () => {
-                        if (!running) { void execute(); return }
-                        try { await binding.current?.session.cancel() } catch (e) { setError(e.message) }
-                      },
-                    }, h(Icon, { path: running ? 'M8 6v12M16 6v12' : 'M12 19V5m-6 6 6-6 6 6' }))))),
+                        try { setPrototypeChoice(await choosePrototype(task?.id, text, files)) }
+                        catch (e) { setError(e.message) }
+                      } }, prototypeChoice?.sourceId ? t('reusePrototype') + ' ✓' : t('reusePrototype')),
+                    h('button', { type: 'button', className: 'uxbp-btn uxbp-primary uxbp-run',
+                      title: t('send'), 'aria-label': t('send'),
+                      disabled: sending || !workspace || (!text.trim() && !files.length && !canHandoff),
+                      onClick: () => void sendConversation(),
+                    }, h(Icon, { path: 'M12 19V5m-6 6 6-6 6 6' }))))),
               leftView === 'skill-detail' && renderSkillDetail(),
               leftView === 'detail' && renderTaskDetail(),
               leftView === 'guide' && renderWorkflowGuide(),
@@ -2901,19 +2852,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'uxbp-divider', 'aria-hidden': true }),
             renderOverview()),
-        renderReuseOptions(),
-        finishPrompt?.workspace === workspace && h('dialog', {
-          ref: finishDialog, className: 'uxbp-finish-dialog', 'aria-labelledby': 'uxbp-finish-title',
-          onCancel: event => { event.preventDefault(); void respondToFinish(false) },
-        }, h('h2', { id: 'uxbp-finish-title' }, t('finishQuestion')),
-          h('p', null, finishPrompt.label + t('artifactReady')),
-          error && h('p', { className: 'uxbp-error', role: 'alert' }, error),
-          h('div', { className: 'uxbp-finish-actions' },
-            h('button', { type: 'button', className: 'uxbp-btn', disabled: finishing,
-              onClick: () => void respondToFinish(false) }, t('continueTask')),
-            h('button', { type: 'button', className: 'uxbp-btn uxbp-primary',
-              disabled: finishing || latestBusy || latest?.id !== finishPrompt.taskId,
-              onClick: () => void respondToFinish(true) }, t('finishTask')))))
+        renderReuseOptions())
     }
 
     return {

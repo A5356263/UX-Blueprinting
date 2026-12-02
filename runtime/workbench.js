@@ -11,6 +11,7 @@ import { inspectPrototype, preparePrototype, rankPrototypes } from './prototype-
 const limit = 320_000
 const sessionPattern = /^[A-Za-z0-9._-]{8,120}$/
 const taskPattern = /^T-[A-Za-z0-9-]{4,100}$/
+const requestPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const digest = data => createHash('sha256').update(data).digest('hex')
 const confirmationSkills = new Set(['uxs', 'board'])
 const closingSkills = new Set(['uxs', 'ux-proto-g', 'solution-swimlane', 'edge', 'board'])
@@ -111,6 +112,7 @@ export function createWorkbench(ctx, catalog) {
       return {
         version: 1,
         next: Number.isSafeInteger(parsed.next) && parsed.next > 0 ? parsed.next : 1,
+        sends: parsed.sends ?? {},
         tasks: parsed.tasks.filter(task => task && taskPattern.test(task.id)).map(task => ({
           ...task,
           skills: [...new Set((task.skills ?? []).map(normalizeSkillId))],
@@ -230,7 +232,7 @@ export function createWorkbench(ctx, catalog) {
 
   function nextForTask(task, manifest) {
     const record = manifest.skills['prd-review-record']
-    if (!manifest.skills['prd-review'] && record &&
+    if ((!manifest.skills['prd-review'] || manifest.skills['prd-review'].stale) && record &&
         ['waiting_response', 'no_confirmation_required'].includes(record.reviewStatus)) {
       return [{
         id: 'prd-review',
@@ -373,7 +375,7 @@ export function createWorkbench(ctx, catalog) {
     }
     const availableSkills = Object.fromEntries(available.map(({ key }) => [key, manifest.skills[key]]))
     const pending = available.find(item => !item.stale && pendingStatuses.includes(item.reviewStatus) &&
-      (item.key !== 'prd-review-record' || !availableSkills['prd-review'])) ?? null
+      (item.key !== 'prd-review-record' || !availableSkills['prd-review'] || availableSkills['prd-review'].stale)) ?? null
     const current = available.find(item => item.key === task.round?.skill ||
       (task.round?.skill === 'prd-review' && item.key === 'prd-review-record' && !availableSkills['prd-review']))
     const entry = current && manifest.skills[current.key]
@@ -776,16 +778,28 @@ export function createWorkbench(ctx, catalog) {
     })
   }
 
-  async function submit({ taskId, skill, markdown, title, stage }, callerSessionId) {
+  async function submit({ taskId, skill, markdown, title, stage }, callerSessionId, signal) {
     skill = normalizeSkillId(skill)
     if (!callerSessionId) throw new Error('无法确认调用会话')
     if (!knownSkills.has(skill)) throw new Error('未知 Skill：' + skill)
+    const active = activeSend(callerSessionId)
     const workspace = await workspaceForSession(callerSessionId)
     return serialize(workspace.id + ':' + taskId, () => {
+      signal?.throwIfAborted()
       const index = loadIndex(workspace)
       const task = findTask(index, taskId)
       if (task.status !== 'active') throw new Error('任务不是进行中，不能登记产物')
       if (task.sessionId !== callerSessionId) throw new Error('产物必须由任务绑定的会话登记')
+      const send = active && index.sends?.[active.requestId]
+      if (send || task.managedByConversation) {
+        if (send?.sessionId !== callerSessionId || send.binding?.taskId !== taskId ||
+            send.binding.skill !== skill || send.binding.turnSeq !== active.turnSeq ||
+            task.round?.id !== active.requestId) throw new Error('产物与当前有效需求轮次不一致')
+        const live = activeSend(callerSessionId)
+        if (live?.requestId !== active.requestId || live.turnSeq !== active.turnSeq) {
+          throw new Error('该轮会话已结束或已切换')
+        }
+      }
       validateMarkdown(skill, markdown)
       const review = skill === 'prd-review' ? classifyPrdReview(markdown) : null
       const artifactKind = review?.kind === 'review-record' ? 'review-record' : review?.kind === 'baseline' ? 'baseline' : 'artifact'
@@ -861,7 +875,10 @@ export function createWorkbench(ctx, catalog) {
       const reviewStatus = confirmationSkills.has(skill)
         ? stage === 'confirmation' ? 'ready_for_confirmation' : 'waiting_response'
         : review?.status ?? ''
-      const changed = !previous || previous.sha256 !== sha256 || previous.reviewStatus !== reviewStatus
+      const baseline = manifest.skills['prd-review']
+      const reopensBaseline = task.managedByConversation && artifactKey === 'prd-review-record' && baseline &&
+        baseline.roundId !== task.round?.id
+      const changed = !previous || previous.sha256 !== sha256 || previous.reviewStatus !== reviewStatus || reopensBaseline
       const now = new Date().toISOString()
       manifest.skills[artifactKey] = {
         skill,
@@ -881,6 +898,10 @@ export function createWorkbench(ctx, catalog) {
       }
       if (changed) {
         const affected = new Set([artifactKey])
+        if (reopensBaseline) {
+          baseline.stale = true
+          baseline.staleSince = now
+        }
         for (const [id, entry] of Object.entries(manifest.skills)) {
           if (id !== artifactKey && entry.stale) affected.add(id)
         }
@@ -917,6 +938,186 @@ export function createWorkbench(ctx, catalog) {
     })
   }
 
+function sessionEvents(sessionId) {
+    return ctx.sessions?.get?.(sessionId)?.snapshotEvents?.() ?? []
+  }
+
+  function activeSend(sessionId) {
+    const events = sessionEvents(sessionId)
+    let requestId, message
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]
+      if (event.type === 'turn/end') return null
+      if (event.type === 'turn/start') return requestId ? { requestId, message, turnSeq: event.seq } : null
+      if (!message && event.type === 'user/message' &&
+          ['user', 'retry'].includes(event.data.source?.kind)) {
+        message = event.data
+        requestId = message.source.rpcId
+      }
+    }
+    return null
+  }
+
+  async function prepareSend(workspace, body) {
+    const { requestId, sessionId } = body
+    if (!requestPattern.test(requestId ?? '') || !sessionPattern.test(sessionId ?? '') ||
+        !await sessionBelongs(workspace, sessionId)) throw new Error('发送请求或会话无效')
+    const index = loadIndex(workspace)
+    index.sends ??= {}
+    const previous = index.sends[requestId]
+    if (previous) {
+      if (previous.sessionId !== sessionId) throw new Error('发送请求已属于另一会话')
+      return { instruction: previous.instruction }
+    }
+    const records = index.tasks.filter(task => task.sessionId === sessionId)
+    const current = body.taskId ? records.find(task => task.id === body.taskId)
+      : records.reduce((latest, task) => {
+        if (!latest) return task
+        const order = (task.round?.turnSeq ?? -1) - (latest.round?.turnSeq ?? -1)
+        return order > 0 || (order === 0 && String(task.updatedAt) >= String(latest.updatedAt)) ? task : latest
+      }, null)
+    if (body.taskId && !current) throw new Error('所选需求不属于这个会话')
+    const skill = normalizeSkillId(body.skill)
+    if (skill && !knownSkills.has(skill)) throw new Error('所选 Skill 无效')
+    const files = Array.isArray(body.files) ? body.files.filter(name => typeof name === 'string').slice(0, 40) : []
+    const manifest = current && loadManifest(workspace, current.id)
+    const taskContext = current ? {
+      title: current.title, directory: 'spark-output/design-workbench/' + current.id,
+      artifacts: artifactList(workspace, current, manifest).filter(item => !item.missing)
+        .map(item => ({ path: manifest.skills[item.key].path, status: item.reviewStatus, stale: item.stale })),
+      lastSkill: current.lastSkill,
+    } : null
+    const instruction = [
+      '【设计工作台消息】先判断本条消息的需求归属。普通问答为 chat；同一需求的审核回复、补充、版本更新或下游交付为 continue；独立需求为 new。没有当前需求的设计请求必须为 new。',
+      '依据目标、对象和范围判断。用户明确说继续或另起需求优先。比较附件实际内容，文件名与版本号仅作线索。归属有歧义但可独立执行时选 new。只读与该判断相关的材料。',
+      '调用 bind_design_request，传入 decision。设计请求同时传入本轮 skill。先绑定，再写产物或运行原型构建。工具返回已登记材料、产物路径以及本轮登记要求。普通问答绑定为 chat 后直接回复。',
+      '同需求新版 PRD 改变已确认规则时，先走 prd-review 更新正式基线，再承接下游。若业务仍待回复，请直接对话说明；仅归属无需用户确认。当前正在看的产物仅供参考。',
+      '附件未经读取、无法判断时不要凭文件名归类。读取本条会话已附文件；如果当前确实无法取得正文，在普通对话中告知用户后等待可读材料。',
+      body.prototype?.mode === 'reuse' ? '用户已选择历史原型作为新需求的底稿，本轮选 new。' : '',
+      body.prototype?.mode === 'new' ? '用户已选择从空白开始，本轮选 new。' : '',
+      '当前需求：' + JSON.stringify(taskContext),
+      skill ? '用户明确选择本轮 Skill：' + skill : '按本轮目标选择已有 Skill。',
+      body.artifactKey && manifest?.skills[body.artifactKey]
+        ? '当前展示的产物：' + manifest.skills[body.artifactKey].path : '',
+      '【用户消息】\n' + String(body.text ?? '').trim(),
+    ].filter(Boolean).join('\n')
+    index.sends[requestId] = {
+      sessionId, taskId: current?.id ?? null, skill: skill || null, files,
+      text: String(body.text ?? '').trim(), instruction,
+      prototype: ['new', 'reuse'].includes(body.prototype?.mode) ? body.prototype : null,
+    }
+    saveIndex(workspace, index)
+    return { instruction }
+  }
+
+  async function bindRequest({ decision, skill }, exec) {
+    const sessionId = exec?.agent?.id
+    const active = activeSend(sessionId)
+    if (!active) throw new Error('找不到本轮工作台消息')
+    const workspace = await workspaceForSession(sessionId)
+    return serialize(workspace.id + ':bind:' + sessionId, async () => {
+      exec?.signal?.throwIfAborted()
+      let index = loadIndex(workspace)
+      let send = index.sends?.[active.requestId]
+      if (send?.sessionId !== sessionId) throw new Error('该消息不属于工作台')
+      const previous = send.binding
+      if (previous) return previous
+      if (!['chat', 'new', 'continue'].includes(decision)) throw new Error('需求归属无效')
+      if (decision === 'chat' && !send.skill) {
+        send.binding = { decision, turnSeq: active.turnSeq }
+        saveIndex(workspace, index)
+        return send.binding
+      }
+      skill = send.skill || normalizeSkillId(skill)
+      if (!knownSkills.has(skill)) throw new Error('请选择本轮设计工作使用的 Skill')
+      const attachments = (active.message.content ?? []).filter(part => part.type === 'file' || part.type === 'image')
+      if (attachments.length < send.files.length) throw new Error('本轮附件尚未完整交付')
+      const prototypeChoice = skill === 'ux-proto-g' ? send.prototype : null
+      const taskCandidate = decision === 'continue' && send.taskId && !prototypeChoice
+        ? findTask(index, send.taskId) : null
+      const now = new Date().toISOString()
+      const isNew = !taskCandidate
+      let task = taskCandidate
+      if (isNew) {
+        const date = now.slice(0, 10).replace(/-/g, '')
+        let id
+        do { id = 'T-' + date + '-' + String(index.next++).padStart(2, '0') }
+        while (existsSync(join(baseDir(workspace, false), id)))
+        const allocated = index.next
+        task = { id, title: titleFromInput({ text: send.text, fileName: send.files[0] }, catalog.name(skill)), titleSource: 'input',
+          sessionId, createdAt: now, skills: [], segments: [{ startSeq: active.turnSeq, endSeq: null }] }
+        taskDir(workspace, id, true)
+        const target = join(taskDir(workspace, id, false), 'ux-proto-g')
+        if (prototypeChoice?.mode === 'reuse') {
+          const candidate = prototypeCandidate(workspace, findTask(index, send.prototype.sourceId))
+          await preparePrototype(candidate.root, target, send.prototype.version)
+        }
+        exec?.signal?.throwIfAborted()
+        index = loadIndex(workspace)
+        send = index.sends[active.requestId]
+        index.next = Math.max(index.next, allocated)
+        saveManifest(workspace, task.id, emptyManifest(workspace.id, task.id, sessionId))
+        index.tasks.push(task)
+      }
+      const live = activeSend(sessionId)
+      if (live?.requestId !== active.requestId || live.turnSeq !== active.turnSeq) {
+        throw new Error('该轮会话已结束或已切换')
+      }
+      const manifest = loadManifest(workspace, task.id)
+      if (task.round?.turnSeq >= active.turnSeq) throw new Error('该任务已进入更新的会话轮次')
+      const upstreamIds = catalog.reads?.(skill) ?? []
+      if (manifest.skills['prd-review']?.stale &&
+          (upstreamIds.includes('prd-review') || upstreamIds.includes('page-spec'))) {
+        throw new Error('当前需求基线已过期，请先完成 PRD 审核并更新基线')
+      }
+      const upstream = artifactList(workspace, task, manifest)
+        .filter(item => !item.missing && !item.stale && upstreamIds.includes(item.key))
+        .map(item => manifest.skills[item.key])
+      const pageSpec = upstream.find(item => item.skill === 'page-spec')
+      task.materials = [...(task.materials ?? []), { requestId: active.requestId, text: send.text, attachments }]
+      const materials = (task.materials ?? []).flatMap(material => material.attachments.map(part => {
+        const path = part.type === 'file' ? ctx.attachments?.fileHostPath?.(part.attachment)
+          : ctx.attachments?.imageHostPath?.(part.attachment)
+        return { requestId: material.requestId, attachment: part.attachment, ...(path ? { path } : {}) }
+      }))
+      task.status = 'active'
+      task.managedByConversation = true
+      task.skills = [...new Set([...(task.skills ?? []), skill])]
+      task.lastSkill = skill
+      task.updatedAt = now
+      task.round = { id: active.requestId, skill, startedAt: Date.now(), turnSeq: active.turnSeq }
+      if (skill === 'ux-proto-g') task.round.prototype = {
+        sourceId: isNew ? send.prototype?.sourceId : undefined,
+        upstream: pageSpec ? { taskId: task.id, sha256: pageSpec.sha256 } : null,
+      }
+      send.binding = { decision: isNew ? 'new' : 'continue', taskId: task.id, skill, turnSeq: active.turnSeq,
+        instruction: promptFor(task, skill, '', upstream), materials }
+      saveIndex(workspace, index)
+      return send.binding
+    })
+  }
+
+  function conversation(index, sessionId, requestId, taskId) {
+    const replies = []
+    let visible = false
+    for (const event of sessionEvents(sessionId)) {
+      if (event.type === 'turn/start' || event.type === 'turn/end') visible = false
+      if (event.type === 'user/message' && ['user', 'retry'].includes(event.data.source?.kind)) {
+        const id = event.data.source?.rpcId
+        const send = index.sends?.[id]
+        visible = Boolean(send?.sessionId === sessionId &&
+          ((!requestId && !taskId) || id === requestId || (taskId && (send.binding?.taskId ?? send.taskId) === taskId)))
+        if (visible) replies.push({ role: 'user', text: [send.text, ...send.files].filter(Boolean).join('\n') })
+      }
+      if (visible && event.type === 'assistant/message') {
+        const text = (event.data.message ?? event.data).content?.filter(part => part.type === 'text').map(part => part.text).join('\n')
+        if (text) replies.push({ role: 'assistant', text })
+      }
+    }
+    return replies.slice(-24)
+  }
+
+
   async function fetch(request) {
     const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
     const url = new URL(request.url)
@@ -935,6 +1136,7 @@ export function createWorkbench(ctx, catalog) {
       const workspace = registry.get(body?.workspaceId ?? url.searchParams.get('workspace'))
       if (!workspace) throw new Error('请选择已在 Harness 登记的工作区')
       if (request.method === 'POST') {
+        if (body.action === 'prepare-send') return json(await prepareSend(workspace, body))
         if (body.action === 'prototype-options' || body.action === 'prototype-compare') {
           return json(await prototypeOptions(workspace, body, body.action === 'prototype-compare'))
         }
@@ -949,6 +1151,17 @@ export function createWorkbench(ctx, catalog) {
           return json({ task: await changeTask(workspace, body, body.action) })
         }
         throw new Error('未知操作')
+      }
+      if (url.searchParams.has('conversation')) {
+        const sessionId = url.searchParams.get('conversation')
+        if (!await sessionBelongs(workspace, sessionId)) throw new Error('会话不属于当前工作区')
+        const index = loadIndex(workspace)
+        const requestId = url.searchParams.get('request')
+        const send = requestId && index.sends?.[requestId]
+        const taskId = url.searchParams.get('conversationTask')
+        const binding = send?.sessionId === sessionId ? send.binding : null
+        return json({ binding: binding ? { taskId: binding.taskId ?? null } : null,
+          messages: conversation(index, sessionId, requestId, binding?.taskId ?? taskId) })
       }
       if (url.searchParams.has('latest')) {
         const tasks = loadIndex(workspace).tasks
@@ -983,5 +1196,5 @@ export function createWorkbench(ctx, catalog) {
     }
   }
 
-  return { fetch, submit, dispose() {} }
+  return { fetch, submit, bindRequest, dispose() {} }
 }
