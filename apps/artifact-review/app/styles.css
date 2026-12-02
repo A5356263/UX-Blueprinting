@@ -44,6 +44,19 @@ body { margin: 0; }
 .document th, .document td { padding: .5rem .75rem; border: 1px solid var(--line); }
 .document th { text-align: left; background: #f0f4fa; }
 .document blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: 3px solid #7da1c8; color: var(--muted); }
+.task-review-items ul { display: flex; flex-wrap: wrap; gap: .55rem; list-style: none; margin: 0; padding: 0; }
+.task-review-items button, .task-review-content button {
+  padding: .4rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: #fff;
+  color: #124881;
+  cursor: pointer;
+}
+.task-review-items button[aria-pressed="true"] { background: #e8f1fc; border-color: #5c85b0; }
+.task-review-content { border-top: 1px solid var(--line); margin-top: 1.1rem; padding-top: 1.1rem; }
+.review-frame-reload { margin-bottom: .65rem; }
+.review-frame { display: block; width: 100%; height: min(74vh, 62rem); min-height: 24rem; border: 1px solid var(--line); border-radius: .5rem; }
 .comments-panel { padding: 1.25rem; --lb-accent: #184b87; }
 .comments-panel h2 { margin: 0 0 1rem; font-size: 1.125rem; }
 .threads { display: grid; gap: .75rem; }

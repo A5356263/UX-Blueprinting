@@ -20,7 +20,7 @@ async function recursiveFiles(root, relative = "") {
   return output;
 }
 
-export async function computeBuildSourceDigest(workspaceRoot) {
+export async function computeBuildSourceDigest(workspaceRoot, read = relative => readFile(path.join(workspaceRoot, relative))) {
   const roots = [
     "page.tsx", "styles.css", "index.html", "package.json", "package-lock.json",
     "page-assets", "mock-data", "scripts", "theme", "runtime/core",
@@ -40,7 +40,7 @@ export async function computeBuildSourceDigest(workspaceRoot) {
   }
   const records = [];
   for (const relative of uniqueSorted(files)) {
-    const bytes = await readFile(path.join(workspaceRoot, relative));
+    const bytes = await read(relative);
     records.push({ path: relative, bytes: bytes.length, sha256: sha256(bytes) });
   }
   return { sourceDigest: `sha256:${sha256(stableJson(records))}`, sourceFiles: records };
@@ -49,7 +49,7 @@ export async function computeBuildSourceDigest(workspaceRoot) {
 const requiredBuildArtifacts = ["alias-vars.css", "antd.css", "index.static.html", "page.bundle.css", "page.bundle.js", "page.bundle.js.map"];
 const runtimeBuildArtifacts = requiredBuildArtifacts.filter((file) => file !== "index.static.html");
 
-export async function computeBuildArtifactDigest(workspaceRoot) {
+export async function computeBuildArtifactDigest(workspaceRoot, read = relative => readFile(path.join(workspaceRoot, relative))) {
   const artifacts = [];
   for (const relative of requiredBuildArtifacts) {
     const absolute = path.join(workspaceRoot, relative);
@@ -57,7 +57,7 @@ export async function computeBuildArtifactDigest(workspaceRoot) {
       artifacts.push({ path: relative, present: false });
       continue;
     }
-    const bytes = await readFile(absolute);
+    const bytes = await read(relative);
     artifacts.push({ path: relative, present: true, bytes: bytes.length, sha256: sha256(bytes) });
   }
   return {

@@ -8,6 +8,8 @@ import { classifyPrdReview, validateMarkdown } from './artifacts.js'
 import { recommendHandoff } from './orchestration.js'
 import { inspectPrototype, preparePrototype, rankPrototypes } from './prototype-reuse.js'
 import { createArtifactSharing, sharingError } from './artifact-sharing.js'
+import { exportReviewPrototype, reviewExportVersion } from '../.agents/skills/ux-proto-g/assets/core/review-export.mjs'
+import { assertReviewHtml, previewContentPolicy, reviewLimits, validReviewTitle } from '../apps/artifact-review/lib/task-contract.mjs'
 
 const limit = 320_000
 const sessionPattern = /^[A-Za-z0-9._-]{8,120}$/
@@ -293,12 +295,13 @@ export function createWorkbench(ctx, catalog, artifactSharing = createArtifactSh
     }
   }
 
-  function readArtifact(workspace, taskId, entry) {
+  function readArtifact(workspace, taskId, entry, maxBytes = Infinity) {
     const dir = taskDir(workspace, taskId, false)
     const requested = resolve(workspace.path, entry.path)
     contained(dir, realpathSync(requested))
     const info = lstatSync(requested)
     if (!info.isFile() || info.isSymbolicLink()) throw new Error('产物必须是普通文件')
+    if (info.size > maxBytes) throw new Error('产物超过评审大小上限')
     const bytes = readFileSync(requested)
     if (digest(bytes) !== entry.sha256) throw new Error('产物被修改')
     return bytes
@@ -1154,6 +1157,82 @@ function sessionEvents(sessionId) {
     })
   }
 
+  async function taskReview(workspace, body) {
+    if (!artifactSharing.enabled) throw sharingError(503, 'REVIEW_NOT_CONFIGURED', '尚未配置共享评审服务')
+    const publish = body.action === 'publish-task-review'
+    const fields = publish ? 'action,confirmed,expectedDigest,taskId,workspaceId' : 'action,taskId,workspaceId'
+    if (Object.keys(body).sort().join(',') !== fields || typeof body.taskId !== 'string' ||
+        (publish && (body.confirmed !== true || typeof body.expectedDigest !== 'string' ||
+          !/^[0-9a-f]{64}$/.test(body.expectedDigest)))) {
+      throw sharingError(400, 'INVALID_PUBLICATION', '请先确认任务评审清单')
+    }
+    const task = findTask(loadIndex(workspace), body.taskId)
+    const manifest = loadManifest(workspace, task.id)
+    const items = artifactList(workspace, task, manifest)
+    const availableKeys = new Set(items.map(item => item.key))
+    for (const [key, entry] of Object.entries(manifest.skills)) {
+      if (!availableKeys.has(key)) items.push({ ...artifactMeta(workspace, task, manifest, key, entry), invalid: true })
+    }
+    const formal = new Set(completedFor(manifest))
+    const included = []
+    const excluded = []
+    let blocked = !validReviewTitle(task.title)
+    if (blocked) excluded.push({ key: '_task_title', title: '任务标题', reason: '标题为空或超过长度限制' })
+    let total = 0
+    for (const item of items) {
+      const title = item.label
+      const format = item.key === 'ux-proto-g' ? 'html' : item.format
+      const exclude = reason => excluded.push({ key: item.key, title, reason })
+      if (item.stale) { exclude('产物已过期'); continue }
+      if (!formal.has(item.key)) { exclude('产物待确认或属于过程记录'); continue }
+      if (item.missing) { exclude('产物文件缺失'); continue }
+      if (item.format !== 'markdown' && !(item.key === 'solution-swimlane' && item.format === 'html')) {
+        exclude('暂不支持该产物格式')
+        continue
+      }
+      try {
+        if (item.invalid) throw new Error('产物路径校验失败')
+        if (!validReviewTitle(title)) throw new Error('产物名称为空或超过长度限制')
+        const max = format === 'html' ? reviewLimits.htmlBytes : reviewLimits.textBytes
+        const bytes = readArtifact(workspace, task.id, manifest.skills[item.key], max)
+        let content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+        if (!content.trim() || !Buffer.from(content).equals(bytes)) throw new Error('产物为空或编码不正确')
+        if (item.key === 'ux-proto-g') {
+          const folder = directory(taskDir(workspace, task.id, false), ['ux-proto-g'], false)
+          content = await exportReviewPrototype(folder, content, previewContentPolicy)
+          if (publish) writeFileSync(join(folder, 'review.html'), content, 'utf8')
+        }
+        if (format === 'html') assertReviewHtml(content)
+        const snapshot = Buffer.from(content)
+        if (snapshot.length > max) throw new Error('产物超过评审大小上限')
+        total += snapshot.length
+        included.push({ key: item.key, title, format, source: item.sha256, sha256: digest(snapshot),
+          ...(publish && { bytes: snapshot }) })
+      } catch (error) {
+        exclude(error.code === 'ENOENT' ? '所需文件缺失，请检查产物并重新构建' : error.message)
+        blocked = true
+      }
+    }
+    if (total > reviewLimits.taskBytes || included.length > reviewLimits.itemCount) {
+      excluded.push({ key: '_task_limit', title: '任务评审', reason: '产物总大小或数量超过单次发布上限' })
+      blocked = true
+    }
+    const snapshotDigest = digest(JSON.stringify([reviewExportVersion, task.title,
+      included.map(({ key, title, format, source, sha256 }) => [key, title, format, source, sha256])]))
+    const expectedDigest = digest(JSON.stringify([snapshotDigest, excluded]))
+    if (!publish) return { title: task.title, items: included.map(({ key, title, format }) => ({ key, title, format })),
+      excluded, blocked, digest: expectedDigest }
+    const currentTask = findTask(loadIndex(workspace), task.id)
+    if (body.expectedDigest !== expectedDigest ||
+        JSON.stringify(loadManifest(workspace, task.id).skills) !== JSON.stringify(manifest.skills) ||
+        currentTask.title !== task.title || JSON.stringify(currentTask.skills) !== JSON.stringify(task.skills)) {
+      throw sharingError(409, 'ARTIFACT_CHANGED', '任务产物已变化，请查看清单后重新确认')
+    }
+    if (blocked || !included.length) throw sharingError(422, 'ARTIFACT_UNAVAILABLE', '请检查任务评审清单中的产物问题')
+    return artifactSharing.publishTask({ workspaceId: workspace.id, taskId: task.id, snapshotDigest,
+      title: task.title, items: included })
+  }
+
   async function fetch(request) {
     const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
     const url = new URL(request.url)
@@ -1174,6 +1253,7 @@ function sessionEvents(sessionId) {
       if (!workspace) throw new Error('请选择已在 Harness 登记的工作区')
       if (request.method === 'POST') {
         if (body.action === 'publish-artifact') return json(await publishArtifact(workspace, body))
+        if (body.action === 'preview-task-review' || body.action === 'publish-task-review') return json(await taskReview(workspace, body))
         if (body.action === 'list-artifact-shares') return json({ shares: await artifactSharing.list() })
         if (body.action === 'revoke-artifact-share') return json(await artifactSharing.revoke(body.shareId))
         if (body.action === 'prepare-send') return json(await prepareSend(workspace, body))

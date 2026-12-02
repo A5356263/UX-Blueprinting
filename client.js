@@ -275,10 +275,18 @@ window.__ModuleLoader__.load({
       documentOutline: 'Document sections',
       artifactSteps: 'Artifact steps',
       editArtifact: 'Edit',
-      shareForReview: 'Share for review',
+      shareForReview: 'Review',
+      shareArtifactLabel: 'Review the current artifact',
+      shareTaskLabel: 'Review the entire task',
+      shareTaskTitle: 'Task review',
+      shareIncluded: 'Included artifacts',
+      shareExcluded: 'Excluded artifacts',
+      shareNoArtifacts: 'There are no artifacts ready for review.',
+      shareRefreshPlan: 'Refresh the artifact list',
+      shareKindArtifact: 'Single artifact',
       confirmShare: 'Publish version',
       shareAccess: 'Anyone with the link can read and comment, including people who receive a forwarded link. Share reviewed, non-sensitive content.',
-      shareHistory: 'Published reviews',
+      shareHistory: 'Review list',
       shareEmpty: 'No published reviews yet.',
       shareCopy: 'Copy link',
       shareCopied: 'Link copied.',
@@ -424,10 +432,18 @@ window.__ModuleLoader__.load({
       documentOutline: '文档章节',
       artifactSteps: '产物步骤',
       editArtifact: '编辑',
-      shareForReview: '分享评审',
+      shareForReview: '评审',
+      shareArtifactLabel: '评审当前产物',
+      shareTaskLabel: '评审整个任务',
+      shareTaskTitle: '任务评审',
+      shareIncluded: '将发布的产物',
+      shareExcluded: '本次不发布的产物',
+      shareNoArtifacts: '没有可发布的正式产物。',
+      shareRefreshPlan: '刷新产物清单',
+      shareKindArtifact: '单份产物',
       confirmShare: '确认发布',
       shareAccess: '持链接的人可以查看和评论，转发后收件人也可访问。请确认正文可以对持链接的人公开。',
-      shareHistory: '已发布',
+      shareHistory: '评审列表',
       shareEmpty: '暂无发布记录。',
       shareCopy: '复制链接',
       shareCopied: '链接已复制。',
@@ -2088,7 +2104,8 @@ window.__ModuleLoader__.load({
       }
 
       const sharePanelVisible = Boolean(sharePanel && sharePanel.workspaceId === workspace &&
-        (sharePanel.mode === 'history' || (sharePanel.taskId === taskId && sharePanel.artifactKey === selectedArtifactKey)))
+        (sharePanel.mode === 'history' || (sharePanel.taskId === taskId &&
+          (sharePanel.mode === 'task' || sharePanel.artifactKey === selectedArtifactKey))))
 
       useEffect(() => {
         if (sharePanel && !sharePanelVisible) closeSharePanel()
@@ -2139,23 +2156,41 @@ window.__ModuleLoader__.load({
         void loadShareHistory(openSharePanel({ mode: 'history', shares: [], busy: true }))
       }
 
+      async function loadTaskReview(panel, error = '') {
+        updateSharePanel(panel.id, { busy: true, plan: null, error })
+        try {
+          const plan = await api(null, { action: 'preview-task-review', workspaceId: panel.workspaceId, taskId: panel.taskId })
+          updateSharePanel(panel.id, { plan, invalid: false })
+        } catch (e) {
+          updateSharePanel(panel.id, { error: e.message })
+        } finally {
+          updateSharePanel(panel.id, { busy: false })
+        }
+      }
+
       async function publishSharedArtifact() {
         const panel = sharePanel
+        const taskReview = panel?.mode === 'task'
         if (!panel || !sharePanelVisible || panel.busy || panel.invalid || panel.result ||
+          (taskReview && (!panel.plan?.items?.length || panel.plan.blocked)) ||
           sharePending.current === panel.id) return
         sharePending.current = panel.id
         updateSharePanel(panel.id, { busy: true, error: '', notice: '' })
         try {
           const result = await api(null, {
-            action: 'publish-artifact', workspaceId: panel.workspaceId, taskId: panel.taskId,
-            artifactKey: panel.artifactKey, expectedSha256: panel.expectedSha256, confirmed: true,
+            workspaceId: panel.workspaceId, taskId: panel.taskId, confirmed: true,
+            ...(taskReview ? { action: 'publish-task-review', expectedDigest: panel.plan.digest } :
+              { action: 'publish-artifact', artifactKey: panel.artifactKey, expectedSha256: panel.expectedSha256 }),
           })
           updateSharePanel(panel.id, { result })
         } catch (e) {
           updateSharePanel(panel.id, { error: e.message, invalid: e.code === 'ARTIFACT_CHANGED' })
           if (e.code === 'ARTIFACT_CHANGED' && shareRequest.current === panel.id) {
-            setArtifactVersion(null)
-            await refreshTask()
+            if (taskReview) await loadTaskReview(panel, e.message)
+            else {
+              setArtifactVersion(null)
+              await refreshTask()
+            }
           }
         } finally {
           if (sharePending.current === panel.id) sharePending.current = null
@@ -2194,34 +2229,48 @@ window.__ModuleLoader__.load({
         if (!sharePanelVisible) return null
         const panel = sharePanel
         const history = panel.mode === 'history'
+        const taskReview = panel.mode === 'task'
+        const plan = panel.plan
         const shareLink = url => h('div', { className: 'uxbp-share-link' },
           h('input', { readOnly: true, value: url, 'aria-label': t('shareCopy'), onFocus: event => event.target.select() }),
           h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void copyShareLink(url) }, t('shareCopy')))
         return h('dialog', {
           ref: shareDialog, className: 'uxbp-finish-dialog uxbp-share-dialog', 'aria-labelledby': 'uxbp-share-title',
           onCancel: event => { event.preventDefault(); closeSharePanel() },
-        }, h('h2', { id: 'uxbp-share-title' }, t(history ? 'shareHistory' : 'shareForReview')),
+        }, h('h2', { id: 'uxbp-share-title' }, t(history ? 'shareHistory' : taskReview ? 'shareTaskTitle' : 'shareForReview')),
         history ? h('div', { className: 'uxbp-share-list', 'aria-busy': panel.busy },
           !panel.busy && !panel.error && !panel.shares.length ? h('p', null, t('shareEmpty')) : null,
           ...panel.shares.map(item => h('section', { key: item.id, className: 'uxbp-share-record' },
             h('strong', null, item.title),
-            h('small', null, [t('share_' + item.state), formatWhen(item.publishedAt || item.createdAt)].join(' · ')),
+            h('small', null, [t(item.kind === 'task' ? 'shareTaskTitle' : 'shareKindArtifact'),
+              t('share_' + item.state), formatWhen(item.publishedAt || item.createdAt)].join(' · ')),
             item.url ? shareLink(item.url) : null,
             item.state !== 'revoked' && h('button', {
               type: 'button', className: 'uxbp-btn', disabled: panel.busy, onClick: () => void revokeShare(item),
             }, t(item.state === 'revoking' ? 'shareRetryRevoke' : 'shareRevoke'))))) :
           h(Fragment, null,
             h('p', null, t('shareAccess')),
-            h('div', { className: 'uxbp-share-preview' },
-              h(MarkdownView, { content: panel.content, outlineLabel: t('documentOutline') })),
+            taskReview ? plan && h('div', { className: 'uxbp-share-preview' },
+              h('strong', null, plan.title),
+              plan.items.length ? h(Fragment, null, h('p', null, t('shareIncluded')),
+                h('ol', null, ...plan.items.map(item => h('li', { key: item.key }, item.title))))
+                : h('p', null, t('shareNoArtifacts')),
+              plan.excluded.length > 0 && h(Fragment, null, h('p', null, t('shareExcluded')),
+                h('ul', null, ...plan.excluded.map(item => h('li', { key: item.key }, item.title + ' · ' + item.reason))))) :
+              h('div', { className: 'uxbp-share-preview' },
+                h(MarkdownView, { content: panel.content, outlineLabel: t('documentOutline') })),
             panel.result?.url ? shareLink(panel.result.url) : null),
         panel.busy && h('p', { role: 'status' }, t('loading')),
         panel.error && h('p', { role: 'alert', className: 'uxbp-artifact-error' }, panel.error),
         panel.notice && h('p', { role: 'status' }, panel.notice),
         h('div', { className: 'uxbp-share-actions' },
           h('button', { type: 'button', className: 'uxbp-btn', onClick: closeSharePanel }, t('cancel')),
+          taskReview && !plan && !panel.busy && h('button', {
+            type: 'button', className: 'uxbp-btn', onClick: () => void loadTaskReview(panel),
+          }, t('shareRefreshPlan')),
           !history && !panel.result && h('button', {
-            type: 'button', className: 'uxbp-btn uxbp-primary', disabled: panel.busy || panel.invalid,
+            type: 'button', className: 'uxbp-btn uxbp-primary',
+            disabled: panel.busy || panel.invalid || (taskReview && (!plan?.items.length || plan.blocked)),
             onClick: () => void publishSharedArtifact(),
           }, t('confirmShare'))))
       }
@@ -2823,7 +2872,8 @@ window.__ModuleLoader__.load({
                   artifactEditing
                     ? h('button', { type: 'button', className: 'uxbp-btn', disabled: artifactSaving, onClick: () => void saveArtifact() }, artifactSaving ? t('loading') : t('save'))
                     : meta?.editable && h('button', { type: 'button', className: 'uxbp-btn', onClick: startEdit }, t('editArtifact')),
-                  canShareArtifact && h('button', { type: 'button', className: 'uxbp-btn', onClick: openSharePreview }, t('shareForReview')),
+                  canShareArtifact && h('button', { type: 'button', className: 'uxbp-btn uxbp-primary',
+                    'aria-label': t('shareArtifactLabel'), onClick: openSharePreview }, t('shareForReview')),
                   canConfirm && h('button', { type: 'button', className: 'uxbp-btn uxbp-primary',
                     disabled: artifactSaving || artifactLoading || Boolean(artifactError) || running || messageSending,
                     onClick: () => void confirmOutput() }, t('confirmOutput')),
@@ -2848,6 +2898,10 @@ window.__ModuleLoader__.load({
                 h(Icon, { path: 'M20 12H4m6-6-6 6 6 6' }),
                 detailOrigin === 'sediment' ? t('backToSediment') : t('backToTasks')),
               h('div', { className: 'uxbp-detail-actions' },
+                shareEnabled && h('button', { type: 'button', className: 'uxbp-btn uxbp-primary',
+                  'aria-label': t('shareTaskLabel'), onClick: () => void loadTaskReview(openSharePanel({
+                    mode: 'task', taskId, busy: true,
+                  })) }, t('shareForReview')),
                 h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void rename() }, t('rename')))),
             h('div', { className: 'uxbp-detail-summary' },
               h('div', { className: 'uxbp-detail-heading' },
@@ -2891,10 +2945,10 @@ window.__ModuleLoader__.load({
       function renderSedimentPage() {
         return h('section', { className: 'uxbp-sediment-page' },
           h('div', { className: 'uxbp-sediment-head' },
+            shareEnabled && workspace && h('button', { type: 'button', className: 'uxbp-btn', onClick: openShareHistory }, t('shareHistory')),
             h('label', { className: 'uxbp-search' },
               h(Icon, { path: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.4-4.4' }),
-              h('input', { placeholder: t('searchTasks'), value: search, onChange: event => setSearch(event.target.value) })),
-            shareEnabled && workspace && h('button', { type: 'button', className: 'uxbp-btn', onClick: openShareHistory }, t('shareHistory'))),
+              h('input', { placeholder: t('searchTasks'), value: search, onChange: event => setSearch(event.target.value) }))),
           h('div', {
             className: 'uxbp-sediment-table', ref: sedimentRef,
             onScroll: event => { sedimentScroll.current = event.currentTarget.scrollTop },

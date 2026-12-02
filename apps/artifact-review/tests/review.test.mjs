@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, unlinkSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { createReviewHandlers } from '../lib/http.mjs'
 import { createReviewService, openPublications } from '../lib/publications.mjs'
@@ -51,7 +53,103 @@ function fixture(t) {
   return { rooms, service }
 }
 
+test('task snapshots publish atomically, expose separate sandboxed content and revoke all reads', async t => {
+  const { rooms, service } = fixture(t)
+  const handlers = createReviewHandlers(() => ({ service, settings: {
+    origin, secure: true, publishKey: 'synthetic-publisher', guestKey: 'synthetic-guests',
+  } }))
+  const html = '<!doctype html><html><body><button>操作</button></body></html>'
+  const publisher = { Authorization: 'Bearer synthetic-publisher' }
+  const form = (variant = 'first', mutate = () => {}) => {
+    const body = new FormData()
+    const artifacts = [['页面规格', 'markdown', '# 版本 ' + variant], ['交互原型', 'html', html]]
+    const items = artifacts.map(([title, format, value], index) => {
+      const bytes = Buffer.from(value)
+      body.append('content-' + index, new Blob([bytes]), 'artifact')
+      return { title, format, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    })
+    body.append('manifest', JSON.stringify({ versionKey: 'b'.repeat(64), title: '脱敏任务', items }))
+    mutate(body)
+    return new Request(origin, { method: 'POST', headers: publisher, body })
+  }
+
+  assert.equal((await handlers.publishTask(form('first', body => body.delete('content-1')))).status, 400)
+  assert.equal((await handlers.publishTask(form('first', body =>
+    body.set('content-1', new Blob([html.replace('操作', '非法')]), 'artifact')))).status, 400)
+  assert.equal(service.list().shares.length, 0)
+  rooms.failures.createAfter = true
+  assert.equal((await handlers.publishTask(form())).status, 503)
+  assert.equal(service.list().shares[0].state, 'pending')
+  assert.equal(service.list().shares[0].url, null)
+  rooms.failures.createAfter = false
+  const responses = await Promise.all([handlers.publishTask(form()), handlers.publishTask(form())])
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 201])
+  const share = await responses[0].json()
+  assert.equal(share.kind, 'task')
+  assert.equal(rooms.calls.create, 1)
+  assert.equal((await handlers.publishTask(form('changed'))).status, 409)
+
+  const token = tokenFrom(share)
+  const current = service.read(token)
+  assert.deepEqual(current.items.map(item => item.format), ['markdown', 'html'])
+  assert.ok(current.items.every(item => !('content' in item)))
+  const id = current.items[1].id
+  const endpoint = method => new Request(origin, { method })
+  const head = await handlers.content(endpoint('HEAD'), token, id)
+  assert.equal(await head.text(), '')
+  const body = await handlers.content(endpoint('GET'), token, id)
+  assert.equal(await body.text(), html)
+  assert.match(body.headers.get('Content-Security-Policy'), /sandbox allow-scripts/)
+  assert.match(body.headers.get('cache-control'), /no-store/)
+  assert.equal((await handlers.content(new Request(origin, { headers: { 'sec-fetch-dest': 'document' } }), token, id)).status, 404)
+  const other = (await service.publish(input())).share
+  assert.equal((await handlers.content(endpoint('GET'), tokenFrom(other), id)).status, 404)
+  assert.match(service.read(tokenFrom(other)).markdown, /占位正文/)
+  assert.equal((await service.authorize(token, current.roomId, 'visitor-test')).token, 'test-only-guest-token')
+  await service.revoke(share.id)
+  assert.throws(() => service.read(token), { status: 404 })
+  assert.equal((await handlers.content(endpoint('GET'), token, id)).status, 404)
+  await assert.rejects(service.authorize(token, current.roomId, 'visitor-test'), { status: 404 })
+})
+
 const tokenFrom = share => new URL(share.url).pathname.split('/').at(-1)
+
+test('an existing V0 database keeps its original URL, content and room during the task migration', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-review-migration-'))
+  const file = join(directory, 'review.sqlite')
+  t.after(() => { unlinkSync(file); rmdirSync(directory) })
+  const db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE publications (
+      id TEXT PRIMARY KEY, version_key TEXT UNIQUE NOT NULL, payload_hash TEXT NOT NULL, title TEXT NOT NULL,
+      markdown TEXT NOT NULL, token TEXT UNIQUE NOT NULL, room_id TEXT UNIQUE NOT NULL,
+      state TEXT NOT NULL, created_at TEXT NOT NULL, published_at TEXT, revoked_at TEXT
+    )
+  `)
+  const token = 'c'.repeat(43)
+  const date = '2026-01-01T00:00:00Z'
+  db.prepare('INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+    '12345678-1234-4234-a234-123456789abc', input().versionKey, 'legacy-hash', title, input().markdown,
+    token, 'existing-room', 'active', date, date, null)
+  db.close()
+
+  for (const run of [1, 2]) {
+    const store = openPublications(file)
+    try {
+      const service = createReviewService(store, fakeProvider(), origin)
+      assert.equal(service.list().shares.length, run)
+      assert.ok(service.list().shares.some(item => item.url === origin + '/r/' + token))
+      assert.deepEqual(service.read(token), { title, markdown: input().markdown, publishedAt: date, roomId: 'existing-room' })
+      if (run === 1) {
+        const bytes = Buffer.from('# 迁移后的任务')
+        await service.publishTask({ title: '任务', versionKey: 'a'.repeat(64),
+          items: [{ title: '页面规格', format: 'markdown', sha256: createHash('sha256').update(bytes).digest('hex'), bytes }] })
+      }
+    } finally {
+      store.close()
+    }
+  }
+})
 
 test('parallel retries preserve one immutable snapshot and one private room, a newer version uses another room', async t => {
   const { service, rooms } = fixture(t)

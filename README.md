@@ -50,9 +50,9 @@ npm pack --dry-run --json --ignore-scripts
 
 ## 产物分享与评审
 
-页面规格可通过「分享评审」发布固定版本。另行启动 [评审网页和后台](apps/artifact-review/README.md)，然后在 DSH 宿主进程配置 `UXBP_REVIEW_BASE_URL`、`UXBP_REVIEW_PUBLISH_KEY` 和稳定的 `UXBP_REVIEW_IDEMPOTENCY_SECRET`，并重启宿主。三项配置不完整时，工作台的分享入口关闭。
+在页面规格工具栏点「评审」可发布一份规格。在任务详情顶部点「评审」可发布整个任务，确认时显示全部满足条件的正式产物。页面原型以独立交互 HTML 保存，同事在浏览器点开该项后加载。
 
-从已登记的页面规格打开预览并确认发布。「产物」页的「已发布」入口可以查回链接、确认状态或撤回。访客持链接在浏览器查看已发布版本并评论，链接可以转发。试用请使用经过发布者确认的脱敏规格。
+先启动 [评审网页和后台](apps/artifact-review/README.md)，再在 DSH 宿主配置 `UXBP_REVIEW_BASE_URL`、`UXBP_REVIEW_PUBLISH_KEY` 和稳定的 `UXBP_REVIEW_IDEMPOTENCY_SECRET`，并重启宿主。配置齐全时显示评审入口。「产物」页最左侧的「评审列表」用于查找链接、确认状态和撤回。访客持链接即可查看固定版本并评论，试用使用发布者确认的脱敏产物。
 
 ## 页面生成
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createWorkbench } from '../runtime/workbench.js'
 import { createArtifactSharing } from '../runtime/artifact-sharing.js'
@@ -211,5 +211,68 @@ test('unconfigured review sharing does not alter the existing workbench', async 
   assert.deepEqual(await f.list(), [])
   await f.request('', { action: 'list-artifact-shares' }, 503)
   await f.request('', { action: 'publish-artifact' }, 503)
+})
+
+test('task review confirms all formal artifacts and blocks a changed selection before upload', async t => {
+  const uploads = []
+  const id = randomUUID()
+  const sharing = createArtifactSharing({
+    UXBP_REVIEW_BASE_URL: 'https://review.example.test',
+    UXBP_REVIEW_PUBLISH_KEY: 'test-only-publisher',
+    UXBP_REVIEW_IDEMPOTENCY_SECRET: 'test-only-idempotency',
+  }, async (url, { body }) => {
+    assert.equal(url.pathname, '/api/publisher/task-shares')
+    uploads.push(body)
+    return Response.json({ id, title: '订单', kind: 'task', state: 'active',
+      url: 'https://review.example.test/r/' + 'a'.repeat(43), createdAt: '2026-01-01T00:00:00Z' })
+  })
+  const f = fixture(t, sharing)
+  f.turn(f.a, await f.prepare(f.a, '订单'))
+  const { taskId } = await f.bind(f.a, 'new', 'page-spec')
+  const markdown = spec('第一版')
+  await f.submit(f.a, taskId, 'page-spec', markdown)
+  const dir = join(f.base, taskId)
+  const manifestPath = join(dir, 'manifest.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const flow = '<!doctype html><html><body>已登记泳道图</body></html>'
+  mkdirSync(join(dir, 'solution-swimlane'))
+  const flowPath = join(dir, 'solution-swimlane', 'solution_swimlane.html')
+  writeFileSync(flowPath, flow)
+  manifest.skills['solution-swimlane'] = { format: 'html',
+    path: 'spark-output/design-workbench/' + taskId + '/solution-swimlane/solution_swimlane.html',
+    sha256: createHash('sha256').update(flow).digest('hex') }
+  manifest.skills.board = { ...manifest.skills['page-spec'], skill: 'board', stale: true }
+  writeFileSync(manifestPath, JSON.stringify(manifest), 'utf8')
+  const preview = { action: 'preview-task-review', taskId }
+  const plan = await f.request('', preview)
+  assert.deepEqual(plan.items.map(item => item.key), ['page-spec', 'solution-swimlane'])
+  assert.deepEqual(plan.excluded.map(item => item.key), ['board'])
+  assert.equal(plan.blocked, false)
+  assert.deepEqual(uploads, [])
+  const publish = { action: 'publish-task-review', taskId, expectedDigest: plan.digest, confirmed: true }
+  await f.request('', { ...publish, items: ['page-spec'] }, 400)
+  writeFileSync(flowPath, flow + '<!-- changed -->')
+  assert.equal((await f.request('', publish, 409)).code, 'ARTIFACT_CHANGED')
+  assert.equal((await f.request('', preview)).blocked, true)
+  assert.deepEqual(uploads, [])
+  writeFileSync(flowPath, flow)
+  const snapshot = await f.request('', publish)
+  assert.equal(snapshot.kind, 'task')
+  assert.deepEqual([...uploads[0].keys()], ['manifest', 'content-0', 'content-1'])
+  const metadata = JSON.parse(uploads[0].get('manifest'))
+  assert.deepEqual(Object.keys(metadata).sort(), ['items', 'title', 'versionKey'])
+  assert.deepEqual(metadata.items.map(item => item.format), ['markdown', 'html'])
+  assert.equal(await uploads[0].get('content-0').text(), markdown)
+  assert.equal(await uploads[0].get('content-1').text(), flow)
+  assert.equal(readFileSync(manifestPath, 'utf8'), JSON.stringify(manifest))
+  await f.request('', publish)
+  assert.equal(JSON.parse(uploads[1].get('manifest')).versionKey, metadata.versionKey)
+  manifest.skills.board.stale = false
+  manifest.skills.board.reviewStatus = 'waiting_response'
+  writeFileSync(manifestPath, JSON.stringify(manifest), 'utf8')
+  assert.equal((await f.request('', publish, 409)).code, 'ARTIFACT_CHANGED')
+  const refreshed = await f.request('', preview)
+  await f.request('', { ...publish, expectedDigest: refreshed.digest })
+  assert.equal(JSON.parse(uploads[2].get('manifest')).versionKey, metadata.versionKey)
 })
 
