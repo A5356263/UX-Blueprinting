@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { createSkillProvider, readBundledSkills } from './skills-provider.js'
 import { createWorkbench } from './runtime/workbench.js'
 import { nameOf, readsOf, recommendNext, skillCatalog } from './runtime/orchestration.js'
 import * as referenceReader from './runtime/reference-reader.js'
+
+const pluginVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 export const name = 'ux-blueprinting'
 export const inject = ['connection', 'skills', 'tools', 'workspaceRegistry', 'sessionController', 'sessions', 'attachments']
@@ -16,7 +19,7 @@ export function apply(ctx) {
     reads: id => readsOf(id),
     recommend: (completed, current) => recommendNext(completed, current),
   }
-  const workbench = createWorkbench(ctx, catalog)
+  const workbench = createWorkbench(ctx, catalog, undefined, undefined, pluginVersion)
   ctx.effect(() => ctx.tools.register({
     name: 'bind_design_request',
     description: '在设计工作台消息中，先判定本轮是普通对话、当前需求续做或新需求。设计请求须在执行及登记产物前调用，返回本轮任务与材料。当前消息附件须按实际内容判断。',

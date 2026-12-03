@@ -8,6 +8,7 @@ import { classifyPrdReview, validateMarkdown } from './artifacts.js'
 import { recommendHandoff } from './orchestration.js'
 import { inspectPrototype, preparePrototype, rankPrototypes } from './prototype-reuse.js'
 import { createArtifactSharing, sharingError } from './artifact-sharing.js'
+import { createSharedReview } from './shared-review.js'
 import { exportReviewPrototype, reviewExportVersion } from '../.agents/skills/ux-proto-g/assets/core/review-export.mjs'
 import { assertReviewHtml, previewContentPolicy, reviewLimits, validReviewTitle } from '../apps/artifact-review/lib/task-contract.mjs'
 
@@ -64,7 +65,7 @@ function directory(root, parts, create) {
   return current
 }
 
-export function createWorkbench(ctx, catalog, artifactSharing = createArtifactSharing()) {
+export function createWorkbench(ctx, catalog, artifactSharing = createArtifactSharing(), sharedReview = createSharedReview(), pluginVersion = '') {
   const registry = ctx.workspaceRegistry
   const skills = catalog.list()
   const knownSkills = new Set(skills.map(skill => skill.id))
@@ -1158,8 +1159,11 @@ function sessionEvents(sessionId) {
   }
 
   async function taskReview(workspace, body) {
-    if (!artifactSharing.enabled) throw sharingError(503, 'REVIEW_NOT_CONFIGURED', '尚未配置共享评审服务')
-    const publish = body.action === 'publish-task-review'
+    const shared = body.action === 'preview-shared-review' || body.action === 'publish-shared-review'
+    if (shared ? !sharedReview.enabled : !artifactSharing.enabled) {
+      throw sharingError(503, 'REVIEW_NOT_CONFIGURED', '尚未配置共享评审服务')
+    }
+    const publish = shared ? body.action === 'publish-shared-review' : body.action === 'publish-task-review'
     const fields = publish ? 'action,confirmed,expectedDigest,taskId,workspaceId' : 'action,taskId,workspaceId'
     if (Object.keys(body).sort().join(',') !== fields || typeof body.taskId !== 'string' ||
         (publish && (body.confirmed !== true || typeof body.expectedDigest !== 'string' ||
@@ -1229,6 +1233,7 @@ function sessionEvents(sessionId) {
       throw sharingError(409, 'ARTIFACT_CHANGED', '任务产物已变化，请查看清单后重新确认')
     }
     if (blocked || !included.length) throw sharingError(422, 'ARTIFACT_UNAVAILABLE', '请检查任务评审清单中的产物问题')
+    if (shared) return sharedReview.publishTask({ taskId: task.id, title: task.title, items: included })
     return artifactSharing.publishTask({ workspaceId: workspace.id, taskId: task.id, snapshotDigest,
       title: task.title, items: included })
   }
@@ -1242,6 +1247,8 @@ function sessionEvents(sessionId) {
           workspaces: registry.list().map(({ id, title, path }) => ({ id, title, path })),
           catalog: catalog.list(),
           reviewSharingEnabled: artifactSharing.enabled,
+          sharedReviewEnabled: sharedReview.enabled,
+          pluginVersion,
         })
       }
       let body
@@ -1253,7 +1260,17 @@ function sessionEvents(sessionId) {
       if (!workspace) throw new Error('请选择已在 Harness 登记的工作区')
       if (request.method === 'POST') {
         if (body.action === 'publish-artifact') return json(await publishArtifact(workspace, body))
-        if (body.action === 'preview-task-review' || body.action === 'publish-task-review') return json(await taskReview(workspace, body))
+        if (body.action === 'preview-task-review' || body.action === 'publish-task-review' ||
+            body.action === 'preview-shared-review' || body.action === 'publish-shared-review') {
+          return json(await taskReview(workspace, body))
+        }
+        if (body.action === 'list-shared-reviews') return json({ reviews: await sharedReview.list() })
+        if (body.action === 'shared-review-detail') return json(await sharedReview.detail(String(body.reviewId ?? '')))
+        if (body.action === 'revoke-shared-review') return json(await sharedReview.revoke(String(body.reviewId ?? '')))
+        if (body.action === 'shared-review-comments') return json({ threads: await sharedReview.comments(String(body.reviewId ?? '')) })
+        if (body.action === 'add-shared-review-comment') {
+          return json(await sharedReview.comment(String(body.reviewId ?? ''), { body: String(body.body ?? ''), threadId: body.threadId }))
+        }
         if (body.action === 'list-artifact-shares') return json({ shares: await artifactSharing.list() })
         if (body.action === 'revoke-artifact-share') return json(await artifactSharing.revoke(body.shareId))
         if (body.action === 'prepare-send') return json(await prepareSend(workspace, body))

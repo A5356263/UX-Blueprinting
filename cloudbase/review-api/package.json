@@ -1,0 +1,7 @@
+{
+  "name": "dsh-review-api",
+  "private": true,
+  "version": "0.3.0",
+  "description": "CloudBase HTTP function for DSH shared review",
+  "main": "index.js"
+}

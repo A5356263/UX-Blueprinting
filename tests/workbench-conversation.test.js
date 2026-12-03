@@ -8,7 +8,7 @@ import { createWorkbench } from '../runtime/workbench.js'
 import { createArtifactSharing } from '../runtime/artifact-sharing.js'
 import { skillCatalog, nameOf, readsOf } from '../runtime/orchestration.js'
 
-function fixture(t, sharing) {
+function fixture(t, sharing, sharedReview) {
   const path = mkdtempSync(join(tmpdir(), 'dsh-workbench-'))
   t.after(() => rmSync(path, { recursive: true, force: true }))
   const a = 'session-alpha', b = 'session-bravo'
@@ -20,7 +20,7 @@ function fixture(t, sharing) {
     workspaceRegistry: { list: () => [workspace], get: () => workspace },
     sessions: { get: id => ({ snapshotEvents: () => logs.get(id) }) },
     attachments: { fileHostPath: ref => join(path, ref.name) },
-  }, { list: skillCatalog, name: nameOf, reads: readsOf }, sharing)
+  }, { list: skillCatalog, name: nameOf, reads: readsOf }, sharing, sharedReview)
   let workbench = host()
   async function request(query = '', body, status = 200) {
     const res = await workbench.fetch(new Request('http://localhost/workbench?workspace=test' + query, body ? {
@@ -276,3 +276,36 @@ test('task review confirms all formal artifacts and blocks a changed selection b
   assert.equal(JSON.parse(uploads[2].get('manifest')).versionKey, metadata.versionKey)
 })
 
+
+test('shared review publishes through the CloudBase task plan and exposes comments', async t => {
+  const calls = []
+  const shared = {
+    enabled: true,
+    async publishTask(payload) {
+      calls.push(['publish', payload])
+      return { review: { id: 'review-1', title: payload.title, state: 'active' } }
+    },
+    async list() { calls.push(['list']); return [{ id: 'review-1', title: '订单', state: 'active', items: [] }] },
+    async detail(id) { calls.push(['detail', id]); return { review: { id, title: '订单', state: 'active' }, items: [{ id: 'item-1', title: '页面生成规格', format: 'markdown', content: '# 订单' }] } },
+    async comments(id) { calls.push(['comments', id]); return [{ id: 'thread-1', comments: [{ id: 'comment-1', userId: 'dsh-lead', body: '请确认' }] }] },
+    async comment(id, payload) { calls.push(['comment', id, payload]); return { id: 'thread-2' } },
+    async revoke(id) { calls.push(['revoke', id]); return { review: { id, state: 'revoked' } } },
+  }
+  const f = fixture(t, createArtifactSharing({}), shared)
+  f.turn(f.a, await f.prepare(f.a, '订单页面'))
+  const { taskId } = await f.bind(f.a, 'new', 'page-spec')
+  await f.submit(f.a, taskId, 'page-spec', spec('共享评审'))
+  const plan = await f.request('', { action: 'preview-shared-review', taskId })
+  assert.equal(plan.blocked, false)
+  const published = await f.request('', { action: 'publish-shared-review', taskId, expectedDigest: plan.digest, confirmed: true })
+  assert.equal(published.review.id, 'review-1')
+  assert.equal(calls[0][0], 'publish')
+  assert.equal(calls[0][1].items[0].key, 'page-spec')
+  assert.match(calls[0][1].items[0].bytes.toString('utf8'), /共享评审/)
+  assert.equal((await f.request('', { action: 'list-shared-reviews' })).reviews[0].id, 'review-1')
+  assert.equal((await f.request('', { action: 'shared-review-detail', reviewId: 'review-1' })).items[0].id, 'item-1')
+  assert.equal((await f.request('', { action: 'shared-review-comments', reviewId: 'review-1' })).threads[0].id, 'thread-1')
+  await f.request('', { action: 'add-shared-review-comment', reviewId: 'review-1', body: '同意' })
+  assert.deepEqual(calls.at(-1), ['comment', 'review-1', { body: '同意', threadId: undefined }])
+  assert.equal((await f.request('', { action: 'revoke-shared-review', reviewId: 'review-1' })).review.state, 'revoked')
+})
