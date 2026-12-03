@@ -312,8 +312,15 @@ window.__ModuleLoader__.load({
     sharedReply: 'Reply',
     sharedReplyPlaceholder: 'Reply to this thread…',
     sharedSend: 'Send',
+    sharedLoadPrototype: 'Load interactive prototype',
     sharedRevoke: 'Revoke review',
     sharedRevoked: 'Review revoked.',
+    sharedAuthTitle: 'Shared review access',
+    sharedAuthHint: 'Enter the team access code once. It will be remembered on this device.',
+    sharedAuthPlaceholder: 'Access code',
+    sharedAuthSave: 'Continue',
+    sharedAuthRequired: 'Enter the access code.',
+    sharedAuthInvalid: 'Invalid access code.',
       share_pending: 'Awaiting publication',
       share_active: 'Published',
       share_revoking: 'Revoking',
@@ -489,8 +496,15 @@ window.__ModuleLoader__.load({
     sharedReply: '回复',
     sharedReplyPlaceholder: '回复这条讨论…',
     sharedSend: '发送',
+    sharedLoadPrototype: '加载交互原型',
     sharedRevoke: '撤回评审',
     sharedRevoked: '评审已撤回。',
+    sharedAuthTitle: '共享评审访问',
+    sharedAuthHint: '输入一次团队访问码，本设备会记住，以后不再询问。',
+    sharedAuthPlaceholder: '访问码',
+    sharedAuthSave: '继续',
+    sharedAuthRequired: '请输入访问码。',
+    sharedAuthInvalid: '访问码无效。',
       share_pending: '发布待处理',
       share_active: '已发布',
       share_revoking: '撤回中',
@@ -661,6 +675,15 @@ window.__ModuleLoader__.load({
       .uxbp-update-version { padding: 6px 9px 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
       .uxbp-update-version[data-checked="true"] { color: var(--accent); }
       .uxbp-update-link { text-decoration: none; }
+      .uxbp-auth-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgb(20 23 26 / .32); }
+      .uxbp-auth-dialog { width: min(360px, calc(100vw - 40px)); padding: 20px; border: .5px solid var(--line); border-radius: 16px;
+        background: var(--card); color: var(--ink); box-shadow: 0 24px 60px rgb(20 14 8 / .22); }
+      .uxbp-auth-dialog h2 { margin: 0; font-size: 17px; }
+      .uxbp-auth-dialog p { margin: 7px 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+      .uxbp-auth-dialog input { box-sizing: border-box; width: 100%; padding: 9px 10px; border: .5px solid var(--line);
+        border-radius: 8px; color: var(--ink); background: var(--bg); font: inherit; }
+      .uxbp-auth-error { color: #a23b36 !important; }
+      .uxbp-auth-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
       .uxbp-new-session { color: var(--accent); }
       .uxbp-option:disabled { opacity: .42; cursor: not-allowed; }
       .uxbp-option:disabled:hover { background: transparent; color: var(--ink); }
@@ -1747,14 +1770,22 @@ window.__ModuleLoader__.load({
       const sharedDetailRequest = useRef(null)
       const sharedListRef = useRef(null)
       const sharedListScroll = useRef(0)
+      const sharedCache = useRef(new Map())
       const [sharedComments, setSharedComments] = useState([])
       const [sharedCommentsLoading, setSharedCommentsLoading] = useState(false)
       const [sharedCommentText, setSharedCommentText] = useState('')
       const [sharedReplyTo, setSharedReplyTo] = useState('')
       const [sharedCommentBusy, setSharedCommentBusy] = useState(false)
+      const [sharedHtmlOpen, setSharedHtmlOpen] = useState({})
       const [pluginVersion, setPluginVersion] = useState('')
       const [updateMenu, setUpdateMenu] = useState(false)
       const [updateChecked, setUpdateChecked] = useState(false)
+      const [sharedAuthOpen, setSharedAuthOpen] = useState(false)
+      const [sharedCodeDraft, setSharedCodeDraft] = useState('')
+      const [sharedAuthError, setSharedAuthError] = useState('')
+      const [sharedAuthBusy, setSharedAuthBusy] = useState(false)
+      const [sharedConfigured, setSharedConfigured] = useState(false)
+      const [sharedBaseUrl, setSharedBaseUrl] = useState('')
       const [prototypeOpening, setPrototypeOpening] = useState(false)
       const [prototypeResult, setPrototypeResult] = useState(null)
       const [messageText, setMessageText] = useState('')
@@ -1791,7 +1822,9 @@ window.__ModuleLoader__.load({
       workspaceRef.current = workspace
       const leftView = viewMode === 'guide' || viewMode === 'skill-detail' ? viewMode
         : viewMode === 'detail' && task ? 'detail'
-        : tab === 'sediment' ? 'sediment' : tab === 'shared' ? (sharedDetail?.review ? 'shared-detail' : 'shared') : 'canvas'
+        : tab === 'sediment' ? 'sediment'
+        : tab === 'shared' ? (sharedDetail?.review ? 'shared-detail' : 'shared')
+        : 'canvas'
 
       useLayoutEffect(() => {
         if (leftView === 'canvas') canvasRef.current?.scrollTo(canvasScroll.current)
@@ -1807,6 +1840,19 @@ window.__ModuleLoader__.load({
           ? block.children.map(child => child?.text ?? '').join('')
           : '').join('\n')
       }
+      const sharedAssetOrigin = (() => {
+        try { return sharedBaseUrl ? new URL(sharedBaseUrl).origin : '' } catch { return '' }
+      })()
+      const sharedCsp = [
+        "default-src 'none'",
+        "script-src 'unsafe-inline' data:" + (sharedAssetOrigin ? ' ' + sharedAssetOrigin : ''),
+        "style-src 'unsafe-inline' data:" + (sharedAssetOrigin ? ' ' + sharedAssetOrigin : ''),
+        "img-src data: blob:" + (sharedAssetOrigin ? ' ' + sharedAssetOrigin : ''),
+        "font-src data:" + (sharedAssetOrigin ? ' ' + sharedAssetOrigin : ''),
+        "media-src data:" + (sharedAssetOrigin ? ' ' + sharedAssetOrigin : ''),
+        "base-uri 'none'",
+        "form-action 'none'",
+      ].join('; ')
       const formatWhen = value => {
         const date = new Date(value)
         if (Number.isNaN(date.getTime())) return '—'
@@ -1896,6 +1942,8 @@ window.__ModuleLoader__.load({
           setCatalog(data.catalog ?? [])
           setShareEnabled(data.reviewSharingEnabled === true)
           setSharedEnabled(data.sharedReviewEnabled === true)
+          setSharedConfigured(data.sharedReviewConfigured === true)
+          setSharedBaseUrl(typeof data.sharedReviewBaseUrl === 'string' ? data.sharedReviewBaseUrl : '')
           setPluginVersion(typeof data.pluginVersion === 'string' ? data.pluginVersion : '')
           setWorkspace(current => current || preferred || '')
         }).catch(e => { if (!controller.signal.aborted) setError(e.message) })
@@ -1957,6 +2005,10 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (tab === 'shared' && sharedEnabled && workspace) void loadSharedReviews()
       }, [tab, sharedEnabled, workspace])
+
+      useEffect(() => {
+        sharedCache.current.clear()
+      }, [workspace])
 
       useEffect(() => {
         setRunning(false)
@@ -2323,30 +2375,101 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function openSharedAuth() {
+        setSharedAuthError('')
+        setSharedCodeDraft('')
+        setSharedAuthOpen(true)
+      }
+
+      function markSharedUnconfigured() {
+        setSharedConfigured(false)
+      }
+
+      function isAuthError(error) {
+        return error?.code === 'ACCESS_DENIED' || error?.code === 'ACCESS_CODE_REQUIRED'
+      }
+
+      async function saveSharedCode() {
+        const code = sharedCodeDraft.trim()
+        if (!code) {
+          setSharedAuthError(t('sharedAuthRequired'))
+          return
+        }
+        setSharedAuthBusy(true)
+        setSharedAuthError('')
+        try {
+          const data = await api(null, { action: 'save-shared-code', workspaceId: workspace, code })
+          setSharedConfigured(true)
+          setSharedReviews(data.reviews ?? [])
+          setSharedAuthOpen(false)
+        } catch (e) {
+          setSharedAuthError(isAuthError(e) ? t('sharedAuthInvalid') : e.message)
+        } finally {
+          setSharedAuthBusy(false)
+        }
+      }
+
       async function loadSharedReviews() {
         if (!sharedEnabled || !workspace) return
+        if (!sharedConfigured) {
+          openSharedAuth()
+          return
+        }
         setSharedLoading(true)
         setSharedError('')
         try {
           const data = await api(null, { action: 'list-shared-reviews', workspaceId: workspace })
           setSharedReviews(data.reviews ?? [])
         } catch (e) {
-          setSharedError(e.message)
+          if (isAuthError(e)) {
+            markSharedUnconfigured()
+            openSharedAuth()
+          } else {
+            setSharedError(e.message)
+          }
         } finally {
           setSharedLoading(false)
         }
       }
 
-      async function openSharedReview(id) {
+      function rememberShared(id, detail, comments) {
+        const cache = sharedCache.current
+        cache.delete(id)
+        cache.set(id, { detail, comments: comments ?? [], at: Date.now() })
+        while (cache.size > 3) cache.delete(cache.keys().next().value)
+      }
+
+      async function openSharedReview(id, force = false) {
+        if (!sharedConfigured) {
+          openSharedAuth()
+          return
+        }
         if (sharedListRef.current) sharedListScroll.current = sharedListRef.current.scrollTop
         const request = Symbol()
         sharedDetailRequest.current = request
         const isCurrent = () => sharedDetailRequest.current === request && workspaceRef.current === workspace
+        const cached = !force ? sharedCache.current.get(id) : null
+        if (cached) {
+          setSharedError('')
+          setSharedNotice('')
+          setSharedDetail(cached.detail)
+          setSharedComments(cached.comments)
+          setSharedCommentsLoading(false)
+          setSharedReplyTo('')
+          setSharedHtmlOpen({})
+          return
+        }
         setSharedError('')
         setSharedNotice('')
         setSharedComments([])
         setSharedCommentsLoading(false)
         setSharedReplyTo('')
+        setSharedHtmlOpen({})
+        const row = sharedReviews.find(review => review.id === id)
+        setSharedDetail({
+          review: row ? { ...row } : { id, title: t('loading'), state: 'active', created_at: '' },
+          items: [], loading: true,
+        })
         try {
           const data = await api(null, { action: 'shared-review-detail', workspaceId: workspace, reviewId: id })
           if (!isCurrent()) return
@@ -2354,14 +2477,27 @@ window.__ModuleLoader__.load({
           setSharedCommentsLoading(true)
           try {
             const comments = await api(null, { action: 'shared-review-comments', workspaceId: workspace, reviewId: id })
-            if (isCurrent()) setSharedComments(comments.threads ?? [])
+            const threads = comments.threads ?? []
+            if (isCurrent()) {
+              setSharedComments(threads)
+              rememberShared(id, data, threads)
+            }
           } catch (e) {
-            if (isCurrent()) setSharedError(e.message)
+            if (!isCurrent()) return
+            if (isAuthError(e)) markSharedUnconfigured()
+            setSharedError(isAuthError(e) ? t('sharedAuthInvalid') : e.message)
           } finally {
             if (isCurrent()) setSharedCommentsLoading(false)
           }
         } catch (e) {
-          if (isCurrent()) setSharedError(e.message)
+          if (!isCurrent()) return
+          if (isAuthError(e)) {
+            markSharedUnconfigured()
+            openSharedAuth()
+          } else {
+            setSharedDetail(null)
+            setSharedError(e.message)
+          }
         }
       }
 
@@ -2372,12 +2508,17 @@ window.__ModuleLoader__.load({
         setSharedCommentsLoading(false)
         setSharedCommentText('')
         setSharedReplyTo('')
+        setSharedHtmlOpen({})
         setSharedNotice('')
         setSharedError('')
       }
 
       async function publishSharedCurrentTask() {
         if (!task?.id || !sharedEnabled) return
+        if (!sharedConfigured) {
+          openSharedAuth()
+          return
+        }
         setSharedError('')
         setSharedNotice('')
         try {
@@ -2394,7 +2535,12 @@ window.__ModuleLoader__.load({
           await loadSharedReviews()
           if (result.review?.id) await openSharedReview(result.review.id)
         } catch (e) {
-          setSharedError(e.message)
+          if (isAuthError(e)) {
+            markSharedUnconfigured()
+            openSharedAuth()
+          } else {
+            setSharedError(e.message)
+          }
         }
       }
 
@@ -2402,6 +2548,10 @@ window.__ModuleLoader__.load({
         const text = sharedCommentText.trim()
         const id = sharedDetail?.review?.id
         if (!id || !text || sharedCommentBusy) return
+        if (!sharedConfigured) {
+          openSharedAuth()
+          return
+        }
         const request = sharedDetailRequest.current
         const isCurrent = () => sharedDetailRequest.current === request && workspaceRef.current === workspace
         setSharedCommentBusy(true)
@@ -2416,9 +2566,18 @@ window.__ModuleLoader__.load({
           setSharedCommentText('')
           setSharedReplyTo('')
           const comments = await api(null, { action: 'shared-review-comments', workspaceId: workspace, reviewId: id })
-          if (isCurrent()) setSharedComments(comments.threads ?? [])
+          const threads = comments.threads ?? []
+          if (isCurrent()) {
+            setSharedComments(threads)
+            rememberShared(id, sharedDetail, threads)
+          }
         } catch (e) {
-          if (isCurrent()) setSharedError(e.message)
+          if (isAuthError(e)) {
+            markSharedUnconfigured()
+            openSharedAuth()
+          } else if (isCurrent()) {
+            setSharedError(e.message)
+          }
         } finally {
           setSharedCommentBusy(false)
         }
@@ -3150,6 +3309,7 @@ window.__ModuleLoader__.load({
         const request = sharedDetailRequest.current
         try {
           const data = await api(null, { action: 'revoke-shared-review', workspaceId: workspace, reviewId: id })
+          sharedCache.current.delete(id)
           if (workspaceRef.current !== workspace) return
           if (sharedDetailRequest.current === request) {
             setSharedDetail(previous => previous ? { ...previous, review: data.review } : previous)
@@ -3158,8 +3318,40 @@ window.__ModuleLoader__.load({
           }
           await loadSharedReviews()
         } catch (e) {
-          if (sharedDetailRequest.current === request && workspaceRef.current === workspace) setSharedError(e.message)
+          if (isAuthError(e)) {
+            markSharedUnconfigured()
+            openSharedAuth()
+          } else if (sharedDetailRequest.current === request && workspaceRef.current === workspace) {
+            setSharedError(e.message)
+          }
         }
+      }
+
+      function renderSharedAuth() {
+        if (!sharedAuthOpen) return null
+        return h('div', {
+          className: 'uxbp-auth-backdrop',
+          onClick: event => { if (event.target === event.currentTarget && !sharedAuthBusy) setSharedAuthOpen(false) },
+        },
+          h('div', { className: 'uxbp-auth-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'uxbp-shared-auth-title' },
+            h('h2', { id: 'uxbp-shared-auth-title' }, t('sharedAuthTitle')),
+            h('p', null, t('sharedAuthHint')),
+            h('input', {
+              type: 'text', autoFocus: true, value: sharedCodeDraft,
+              placeholder: t('sharedAuthPlaceholder'),
+              disabled: sharedAuthBusy,
+              onChange: event => setSharedCodeDraft(event.target.value),
+              onKeyDown: event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  void saveSharedCode()
+                }
+              },
+            }),
+            sharedAuthError && h('p', { className: 'uxbp-auth-error', role: 'alert' }, sharedAuthError),
+            h('div', { className: 'uxbp-auth-actions' },
+              h('button', { type: 'button', className: 'uxbp-btn', disabled: sharedAuthBusy, onClick: () => setSharedAuthOpen(false) }, t('cancel')),
+              h('button', { type: 'button', className: 'uxbp-btn uxbp-primary', disabled: sharedAuthBusy, onClick: () => void saveSharedCode() }, t('sharedAuthSave')))))
       }
 
       function renderSharedPage() {
@@ -3170,13 +3362,22 @@ window.__ModuleLoader__.load({
         if (sharedDetail?.review) {
           const review = sharedDetail.review
           const items = sharedDetail.items ?? []
+          if (sharedDetail.loading) {
+            return h('section', { className: 'uxbp-task-detail' },
+              h('div', { className: 'uxbp-shared-head' },
+                h('button', { type: 'button', className: 'uxbp-detail-back', onClick: backToSharedList },
+                  h(Icon, { path: 'M20 12H4m6-6-6 6 6 6' }), t('sharedBack'))),
+              h('div', { className: 'uxbp-shared-content' },
+                h('div', { className: 'uxbp-shared-title' }, h('h1', null, review.title)),
+                h('p', { className: 'uxbp-empty', role: 'status' }, t('loading'))))
+          }
           return h('section', { className: 'uxbp-task-detail' },
             h('div', { className: 'uxbp-shared-head' },
               h('button', { type: 'button', className: 'uxbp-detail-back', onClick: backToSharedList },
                 h(Icon, { path: 'M20 12H4m6-6-6 6 6 6' }), t('sharedBack')),
               h('div', { className: 'uxbp-shared-actions' },
                 review.state === 'active' && h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void revokeSharedReview() }, t('sharedRevoke')),
-                h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void openSharedReview(review.id) }, t('sharedRefresh')))),
+                h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void openSharedReview(review.id, true) }, t('sharedRefresh')))),
             h('div', { className: 'uxbp-shared-content' },
               h('div', { className: 'uxbp-shared-title' },
                 h('h1', null, review.title),
@@ -3186,11 +3387,16 @@ window.__ModuleLoader__.load({
               ...items.map(item => h('article', { key: item.id, className: 'uxbp-shared-item' },
                 h('h2', null, item.title),
                 item.format === 'html'
-                  ? h('iframe', {
-                      className: 'uxbp-shared-html', title: item.title,
-                      sandbox: 'allow-scripts allow-downloads', referrerPolicy: 'no-referrer',
-                      srcDoc: String(item.content ?? '').replace(/^\s*<!doctype html>/i, '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; base-uri \'none\'; form-action \'none\'">'),
-                    })
+                  ? (sharedHtmlOpen[item.id]
+                    ? h('iframe', {
+                        className: 'uxbp-shared-html', title: item.title,
+                        sandbox: 'allow-scripts allow-downloads', referrerPolicy: 'no-referrer',
+                        srcDoc: String(item.content ?? '').replace(/^\s*<!doctype html>/i, '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + sharedCsp + '">'),
+                      })
+                    : h('button', {
+                        type: 'button', className: 'uxbp-btn',
+                        onClick: () => setSharedHtmlOpen(current => ({ ...current, [item.id]: true })),
+                      }, t('sharedLoadPrototype')))
                   : h(MarkdownView, { content: String(item.content ?? ''), outlineLabel: t('documentOutline') }))),
               h('section', { className: 'uxbp-shared-comments' },
                 h('h2', null, t('sharedComments')),
@@ -3427,7 +3633,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'uxbp-divider', 'aria-hidden': true }),
             renderOverview()),
-        renderReuseOptions(), renderSharePanel())
+        renderReuseOptions(), renderSharePanel(), renderSharedAuth())
     }
 
     return {

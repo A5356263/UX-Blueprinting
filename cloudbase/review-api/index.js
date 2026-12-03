@@ -1,5 +1,6 @@
 const http = require('http')
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
+const { brotliCompressSync, brotliDecompressSync } = require('node:zlib')
 
 const port = Number(process.env.PORT || 9000)
 const prefix = '/review-api'
@@ -7,6 +8,10 @@ const envId = process.env.DSH_ENV_ID
 const apiKey = process.env.DSH_CLOUDBASE_APIKEY
 const secret = process.env.LIVEBLOCKS_SECRET_KEY
 const accessCode = process.env.REVIEW_ACCESS_CODE
+const publicBase = (process.env.DSH_PUBLIC_BASE_URL || 'https://dsh-review-dev-d5g6ijill10e91a63-1300062131.ap-shanghai.app.tcloudbase.com/review-api').replace(/\/+$/, '')
+const contentPrefix = 'br:'
+const codePlaceholder = '__UXBP_CODE__'
+const assetBasePlaceholder = '__UXBP_ASSET_BASE__'
 
 const apiBase = envId ? `https://${envId}.api.tcloudbasegateway.com/v1/rdb/rest` : ''
 const liveblocksBase = 'https://api.liveblocks.io'
@@ -134,6 +139,78 @@ function cleanText(value, max) {
   return value
 }
 
+function digest(data) {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+function encodeContent(value) {
+  return contentPrefix + brotliCompressSync(Buffer.from(value, 'utf8')).toString('base64')
+}
+
+function decodeContent(value) {
+  if (typeof value !== 'string' || !value.startsWith(contentPrefix)) return value
+  try {
+    return brotliDecompressSync(Buffer.from(value.slice(contentPrefix.length), 'base64')).toString('utf8')
+  } catch {
+    throw new ApiError(500, 'CONTENT_CORRUPTED', '评审内容解压失败')
+  }
+}
+
+function assetUrl(hash) {
+  return assetBasePlaceholder + '/assets/' + hash + '?code=' + codePlaceholder
+}
+
+function optimizeHtml(value) {
+  const assets = []
+  let html = String(value).replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
+  html = html.replace(/<script\b([^>]*?)\bsrc=(["'])data:text\/javascript;base64,([^"']+)\2([^>]*)><\/script>/gi, (_, before, quote, encoded, after) => {
+    const bytes = Buffer.from(encoded, 'base64')
+    const hash = digest(bytes)
+    assets.push({
+      sha256: hash,
+      mime: 'text/javascript',
+      encoding: 'br',
+      size: bytes.length,
+      content: brotliCompressSync(bytes).toString('base64'),
+    })
+    return '<script' + before + ' src="' + assetUrl(hash) + '"' + after + '></script>'
+  })
+  return { content: encodeContent(html), assets }
+}
+
+async function assetExists(hash) {
+  const rows = await dbRequest('/review_assets?sha256=eq.' + encodeURIComponent(hash) + '&select=sha256')
+  return Boolean(rows?.length)
+}
+
+async function saveAssets(assets) {
+  for (const asset of assets) {
+    if (await assetExists(asset.sha256)) continue
+    try {
+      await dbRequest('/review_assets', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify([asset]),
+      })
+    } catch (error) {
+      if (error?.status !== 409 && error?.code !== 'DATABASE_UNAVAILABLE') throw error
+      if (!await assetExists(asset.sha256)) throw error
+    }
+  }
+}
+
+async function getAsset(hash) {
+  const rows = await dbRequest('/review_assets?sha256=eq.' + encodeURIComponent(hash) + '&select=*')
+  return rows?.[0] ?? null
+}
+
+function renderContent(value) {
+  return decodeContent(value)
+    .replaceAll(assetBasePlaceholder, publicBase)
+    .replaceAll(codePlaceholder, encodeURIComponent(accessCode))
+}
+
+
 async function createRoom(id) {
   const roomId = 'dsh-review-' + id
   const group = groupId(id)
@@ -164,7 +241,7 @@ async function removeRoom(id) {
 
 async function token(id, userId) {
   if (!secret) throw new ApiError(503, 'COMMENTS_UNAVAILABLE', '评论服务不可用')
-  if (typeof userId !== 'string' || !/^[A-Za-z0-9._-]{3,80}$/.test(userId)) {
+  if (typeof userId !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(userId)) {
     throw new ApiError(400, 'INVALID_USER', '用户标识无效')
   }
   const payload = await liveblocksRequest('/v2/identify-user', 'POST', {
@@ -187,7 +264,7 @@ async function addComment(id, body) {
   if (!record || record.state !== 'active') throw new ApiError(404, 'REVIEW_NOT_FOUND', '评审不存在或已撤回')
   const userId = typeof body.userId === 'string' ? body.userId.trim() : ''
   const text = typeof body.body === 'string' ? body.body.trim() : ''
-  if (!/^[A-Za-z0-9._-]{3,80}$/.test(userId)) throw new ApiError(400, 'INVALID_USER', '用户标识无效')
+  if (!/^[A-Za-z0-9._-]{1,80}$/.test(userId)) throw new ApiError(400, 'INVALID_USER', '用户标识无效')
   if (!text || text.length > 5000) throw new ApiError(400, 'INVALID_COMMENT', '评论为空或超限')
   const author = 'dsh-' + userId
   const title = typeof body.title === 'string' ? body.title.trim().slice(0, 160) : ''
@@ -231,15 +308,19 @@ async function createReview(body) {
   if (!Array.isArray(body.items) || !body.items.length || body.items.length > maxItems) {
     throw new ApiError(400, 'INVALID_ITEMS', '产物清单为空或超限')
   }
+  const assets = []
   const items = body.items.map((item, index) => {
     const format = item.format === 'html' ? 'html' : 'markdown'
     const content = cleanText(item.content, format === 'html' ? maxHtml : maxText)
     const artifactKey = typeof item.artifactKey === 'string' ? item.artifactKey.trim().slice(0, 100) : ''
     const itemTitle = typeof item.title === 'string' ? item.title.trim().slice(0, 160) : ''
     if (!artifactKey || !itemTitle) throw new ApiError(400, 'INVALID_ITEM', '产物标识或标题为空')
+    const prepared = format === 'html' ? optimizeHtml(content) : null
+    if (prepared) assets.push(...prepared.assets)
     return {
       id: randomUUID(), review_id: '', artifact_key: artifactKey, title: itemTitle,
-      format, content, item_order: Number.isSafeInteger(item.order) ? item.order : index,
+      format, content: prepared ? prepared.content : encodeContent(content),
+      item_order: Number.isSafeInteger(item.order) ? item.order : index,
     }
   })
 
@@ -254,6 +335,7 @@ async function createReview(body) {
         created_by: createdBy, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
       }]),
     })
+    await saveAssets(assets)
     await dbRequest('/review_items', {
       method: 'POST',
       headers: { Prefer: 'return=minimal' },
@@ -272,7 +354,7 @@ async function detail(id) {
   const review = await summary(id)
   if (!review) throw new ApiError(404, 'REVIEW_NOT_FOUND', '评审不存在')
   const items = await dbRequest('/review_items?review_id=eq.' + encodeURIComponent(id) + '&select=*&order=item_order.asc')
-  return { review, items: items || [] }
+  return { review, items: (items || []).map(item => ({ ...item, content: renderContent(item.content) })) }
 }
 
 async function revoke(id) {
@@ -298,6 +380,24 @@ const server = http.createServer(async (req, res) => {
   try {
     if (path === '/' || path === '/healthz') {
       send(res, 200, { ok: true, service: 'dsh-review-api', path })
+      return
+    }
+    const url = new URL(req.url, 'http://localhost')
+    const assetMatch = path.match(/^\/assets\/([a-f0-9]{64})$/)
+    if (req.method === 'GET' && assetMatch) {
+      if (!accessCode || url.searchParams.get('code') !== accessCode) {
+        throw new ApiError(401, 'ACCESS_DENIED', '访问码无效')
+      }
+      const asset = await getAsset(assetMatch[1])
+      if (!asset) throw new ApiError(404, 'ASSET_NOT_FOUND', '资源不存在')
+      const data = Buffer.from(asset.content, 'base64')
+      res.writeHead(200, {
+        ...cors,
+        'Content-Type': asset.mime || 'application/octet-stream',
+        'Content-Encoding': asset.encoding === 'br' ? 'br' : 'identity',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      })
+      res.end(data)
       return
     }
     requireAccess(req)

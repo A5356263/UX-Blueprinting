@@ -1248,6 +1248,8 @@ function sessionEvents(sessionId) {
           catalog: catalog.list(),
           reviewSharingEnabled: artifactSharing.enabled,
           sharedReviewEnabled: sharedReview.enabled,
+          sharedReviewConfigured: sharedReview.configured,
+          sharedReviewBaseUrl: sharedReview.baseUrl,
           pluginVersion,
         })
       }
@@ -1265,6 +1267,12 @@ function sessionEvents(sessionId) {
           return json(await taskReview(workspace, body))
         }
         if (body.action === 'list-shared-reviews') return json({ reviews: await sharedReview.list() })
+        if (body.action === 'save-shared-code') {
+          const code = String(body.code ?? '').trim()
+          const reviews = await sharedReview.list(code)
+          await sharedReview.saveCode(code)
+          return json({ reviews, configured: true })
+        }
         if (body.action === 'shared-review-detail') return json(await sharedReview.detail(String(body.reviewId ?? '')))
         if (body.action === 'revoke-shared-review') return json(await sharedReview.revoke(String(body.reviewId ?? '')))
         if (body.action === 'shared-review-comments') return json({ threads: await sharedReview.comments(String(body.reviewId ?? '')) })

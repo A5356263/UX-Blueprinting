@@ -1,4 +1,10 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
 const defaultTimeout = 12_000
+const DEFAULT_BASE_URL = 'https://dsh-review-dev-d5g6ijill10e91a63-1300062131.ap-shanghai.app.tcloudbase.com/review-api'
+const settingsPath = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'uxbp-shared-review.json')
 
 function normalizeBase(value) {
   return String(value ?? '').trim().replace(/\/+$/, '')
@@ -7,6 +13,15 @@ function normalizeBase(value) {
 function whoami() {
   const value = String(process.env.USERNAME ?? process.env.USER ?? 'dsh-user').replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 80)
   return value || 'dsh-user'
+}
+
+function readStoredCode() {
+  try {
+    const value = JSON.parse(readFileSync(settingsPath, 'utf8'))
+    return typeof value?.accessCode === 'string' ? value.accessCode.trim() : ''
+  } catch {
+    return ''
+  }
 }
 
 export class SharedReviewError extends Error {
@@ -18,18 +33,21 @@ export class SharedReviewError extends Error {
 }
 
 export function createSharedReview(env = process.env) {
-  const baseUrl = normalizeBase(env.UXBP_SHARED_REVIEW_BASE_URL)
-  const accessCode = String(env.UXBP_SHARED_REVIEW_CODE ?? '').trim()
-  const enabled = Boolean(baseUrl && accessCode)
+  const baseUrl = normalizeBase(env.UXBP_SHARED_REVIEW_BASE_URL || DEFAULT_BASE_URL)
+  const envAccessCode = String(env.UXBP_SHARED_REVIEW_CODE ?? '').trim()
+  let accessCode = readStoredCode() || envAccessCode
+  const enabled = Boolean(baseUrl)
 
-  async function request(path, options = {}) {
-    if (!enabled) throw new SharedReviewError(503, 'SHARED_REVIEW_NOT_CONFIGURED', '尚未配置共享评审服务')
+  async function request(path, options = {}, code) {
+    if (!enabled) throw new SharedReviewError(503, 'SHARED_REVIEW_NOT_CONFIGURED', '共享评审服务地址无效')
+    const currentCode = String(code ?? accessCode).trim()
+    if (!currentCode) throw new SharedReviewError(401, 'ACCESS_CODE_REQUIRED', '请输入共享评审访问码')
     let response
     try {
       response = await fetch(baseUrl + path, {
         ...options,
         headers: {
-          'X-Review-Code': accessCode,
+          'X-Review-Code': currentCode,
           'Content-Type': 'application/json',
           ...(options.headers ?? {}),
         },
@@ -50,14 +68,22 @@ export function createSharedReview(env = process.env) {
   return {
     enabled,
     baseUrl,
-    async list() {
-      const data = await request('/reviews', { method: 'GET' })
+    get configured() { return Boolean(accessCode) },
+    async saveCode(value) {
+      const code = String(value ?? '').trim()
+      if (!code) throw new SharedReviewError(401, 'ACCESS_CODE_REQUIRED', '请输入共享评审访问码')
+      mkdirSync(join(settingsPath, '..'), { recursive: true })
+      writeFileSync(settingsPath, JSON.stringify({ accessCode: code }, null, 2), { encoding: 'utf8', mode: 0o600 })
+      accessCode = code
+    },
+    async list(code) {
+      const data = await request('/reviews', { method: 'GET' }, code)
       return data?.reviews ?? []
     },
-    async detail(reviewId) {
-      return request('/reviews/' + encodeURIComponent(reviewId), { method: 'GET' })
+    async detail(reviewId, code) {
+      return request('/reviews/' + encodeURIComponent(reviewId), { method: 'GET' }, code)
     },
-    async publishTask({ taskId, title, items }) {
+    async publishTask({ taskId, title, items }, code) {
       return request('/reviews', {
         method: 'POST',
         body: JSON.stringify({
@@ -72,20 +98,20 @@ export function createSharedReview(env = process.env) {
             order: index,
           })),
         }),
-      })
+      }, code)
     },
-    async revoke(reviewId) {
-      return request('/reviews/' + encodeURIComponent(reviewId) + '/revoke', { method: 'POST', body: '{}' })
+    async revoke(reviewId, code) {
+      return request('/reviews/' + encodeURIComponent(reviewId) + '/revoke', { method: 'POST', body: '{}' }, code)
     },
-    async comments(reviewId) {
-      const data = await request('/reviews/' + encodeURIComponent(reviewId) + '/comments', { method: 'GET' })
+    async comments(reviewId, code) {
+      const data = await request('/reviews/' + encodeURIComponent(reviewId) + '/comments', { method: 'GET' }, code)
       return data?.threads ?? []
     },
-    async comment(reviewId, { body, threadId }) {
+    async comment(reviewId, { body, threadId }, code) {
       return request('/reviews/' + encodeURIComponent(reviewId) + '/comments', {
         method: 'POST',
         body: JSON.stringify({ userId: whoami(), body, ...(threadId ? { threadId } : {}) }),
-      })
+      }, code)
     },
   }
 }
