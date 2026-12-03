@@ -54,6 +54,12 @@ npm pack --dry-run --json --ignore-scripts
 
 先启动 [评审网页和后台](apps/artifact-review/README.md)，再在 DSH 宿主配置 `UXBP_REVIEW_BASE_URL`、`UXBP_REVIEW_PUBLISH_KEY` 和稳定的 `UXBP_REVIEW_IDEMPOTENCY_SECRET`，并重启宿主。配置齐全时显示评审入口。「产物」页最左侧的「评审列表」用于查找链接、确认状态和撤回。访客持链接即可查看固定版本并评论，试用使用发布者确认的脱敏产物。
 
+## 临时隧道评审
+
+临时隧道用于当天一次性的外部评审。它依赖评审服务、Serveo 隧道、当前电脑和网络同时在线；隧道断开或机器重启后，旧公网链接会失效，通常需要重新建立隧道并重新发布。
+
+评审服务启动时需要让 Node 进程使用系统代理，否则 Liveblocks 发布和评论会连接超时。具体的启动、地址同步、DSH 重启和重新发布步骤见 [AGENTS.md](AGENTS.md) 的「临时评审服务操作」。
+
 ## 页面生成
 
 `ux-proto-g` 1.3.2 随插件打包，包含发行件自带的 XFT Pack。页面规格登记后，可在同一任务选择「页面生成」。原型与构建回执写入任务目录下的 `ux-proto-g/`，工作台登记构建摘要。插件打包范围以 `package.json` 的 `files` 为准。
