@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
     const endpoint = '/api/ux-blueprinting/workbench'
     const STORAGE_KEY = 'uxbp:workbench:v2'
     const NS = 'ux-blueprinting'
+    const assistantIconPath = 'M12 2.5 14.6 9.4l6.9 2.6-6.9 2.6-2.6 6.9-2.6-6.9L2.5 12l6.9-2.6L12 2.5Z'
     const detailExtensions = {
       'problem-framing': {
         copy: [
@@ -308,6 +309,16 @@ window.__ModuleLoader__.load({
     sharedBack: 'Back to review list',
     sharedComments: 'Comments',
     sharedCloseComments: 'Close comments',
+    sharedAssistant: 'Review assistant',
+    sharedAssistantClose: 'Close review assistant',
+    sharedAssistantGreeting: 'What would you like to review?',
+    sharedAssistantPrompt: 'Ask about this review…',
+    sharedAssistantSummary: 'Summarize review',
+    sharedAssistantSummaryHint: 'See the decisions and open questions.',
+    sharedAssistantDiagnosis: 'Check for gaps',
+    sharedAssistantDiagnosisHint: 'Find omissions and conflicts.',
+    sharedAssistantPending: 'Reading this review…',
+    sharedAssistantEmpty: 'No answer was returned.',
     sharedNoComments: 'No comments yet.',
     sharedCommentPlaceholder: 'Write a comment…',
     sharedReply: 'Reply',
@@ -493,6 +504,16 @@ window.__ModuleLoader__.load({
     sharedBack: '返回评审列表',
     sharedComments: '评论',
     sharedCloseComments: '关闭评论',
+    sharedAssistant: '评审助手',
+    sharedAssistantClose: '关闭评审助手',
+    sharedAssistantGreeting: '想了解这次评审的什么？',
+    sharedAssistantPrompt: '输入你想核对的评审问题…',
+    sharedAssistantSummary: '总结评审',
+    sharedAssistantSummaryHint: '梳理已确认的结论和待回复事项。',
+    sharedAssistantDiagnosis: '检查缺口与冲突',
+    sharedAssistantDiagnosisHint: '对照产物与讨论，找出遗漏和分歧。',
+    sharedAssistantPending: '正在查阅当前评审…',
+    sharedAssistantEmpty: '没有返回内容。',
     sharedNoComments: '还没有评论。',
     sharedCommentPlaceholder: '写一条评论…',
     sharedReply: '回复',
@@ -686,30 +707,53 @@ window.__ModuleLoader__.load({
         border-radius: 8px; color: var(--ink); background: var(--bg); font: inherit; }
       .uxbp-auth-error { color: #a23b36 !important; }
       .uxbp-auth-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-      .uxbp-assistant-fab { position: fixed; right: 336px; bottom: 22px; z-index: 70; padding: 10px 16px; border: 0; border-radius: 999px;
-        background: var(--ink); color: var(--card); box-shadow: 0 12px 30px rgb(20 14 8 / .24); font: inherit; font-size: 13px; cursor: pointer; }
-      .uxbp-assistant-fab:hover { background: var(--accent); }
-      .uxbp-assistant-backdrop { position: fixed; inset: 0; z-index: 75; display: flex; align-items: flex-end; justify-content: flex-end; padding: 82px 22px 76px; background: rgb(20 23 26 / .28); }
-      .uxbp-assistant-panel { box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-height: min(82vh, 760px); overflow: auto; padding: 20px;
-        border: .5px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); box-shadow: 0 24px 60px rgb(20 14 8 / .24); }
-      .uxbp-assistant-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-      .uxbp-assistant-head h2 { margin: 0; font-size: 17px; }
-      .uxbp-assistant-greeting { margin: 14px 0 4px; font-size: 15px; font-weight: 600; }
-      .uxbp-assistant-hint { margin: 0 0 10px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
-      .uxbp-assistant-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 10px; }
-      .uxbp-assistant-mode { display: grid; gap: 3px; padding: 10px 12px; border: .5px solid var(--line); border-radius: 10px;
-        background: var(--bg); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+      .uxbp-assistant-fab { position: fixed; right: 336px; bottom: 22px; z-index: 70; display: grid; place-items: center;
+        width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--card);
+        box-shadow: 0 6px 22px rgb(20 14 8 / .20); cursor: pointer; }
+      .uxbp-assistant-fab svg { width: 22px; height: 22px; }
+      .uxbp-assistant-fab:hover, .uxbp-assistant-send:not(:disabled):hover { background: var(--accent); }
+      .uxbp-assistant-panel { position: fixed; inset: auto 22px 22px auto; margin: 0; box-sizing: border-box;
+        width: min(450px, calc(100vw - 44px)); height: min(680px, calc(100dvh - 44px)); max-width: none; max-height: none; padding: 0;
+        border: 1px solid var(--line); border-radius: 22px; overflow: hidden; background: var(--card); color: var(--ink);
+        font: inherit; box-shadow: 0 20px 52px rgb(20 14 8 / .20); }
+      .uxbp-assistant-panel[open] { display: flex; flex-direction: column; }
+      .uxbp-assistant-panel::backdrop { background: rgb(20 23 26 / .22); }
+      .uxbp-assistant-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+      .uxbp-assistant-mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px;
+        color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+      .uxbp-assistant-title { flex: 1; min-width: 0; }
+      .uxbp-assistant-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+      .uxbp-assistant-title p { margin: 2px 0 0; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+      .uxbp-assistant-scroll { flex: 1; min-height: 0; padding: 20px 18px; overflow: auto; overscroll-behavior: contain; }
+      .uxbp-assistant-greeting { margin: 4px 0 16px; font-size: 21px; font-weight: 650; line-height: 1.35; }
+      .uxbp-assistant-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .uxbp-assistant-mode { display: grid; align-content: start; gap: 3px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 13px;
+        background: var(--card); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
       .uxbp-assistant-mode strong { font-size: 13px; }
-      .uxbp-assistant-mode span { color: var(--muted); font-size: 11px; line-height: 1.4; }
-      .uxbp-assistant-mode[data-on="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+      .uxbp-assistant-mode span { color: var(--muted); font-size: 11px; line-height: 1.45; }
+      .uxbp-assistant-mode:hover { background: var(--soft); border-color: var(--line-strong); }
       .uxbp-assistant-mode:disabled { opacity: .55; cursor: wait; }
-      .uxbp-assistant-panel textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 9px 10px; border: .5px solid var(--line);
-        border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; }
-      .uxbp-assistant-status { margin: 8px 0; color: var(--accent); font-size: 12px; }
-      .uxbp-assistant-answer { margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--line); max-height: 40vh; overflow: auto; }
-      .uxbp-assistant-answer pre { margin: 0; max-height: 38vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
-        font: inherit; font-size: 12.5px; line-height: 1.6; }
-      .uxbp-assistant-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+      .uxbp-assistant-mode[data-on="true"] { color: var(--accent); }
+      .uxbp-assistant-question { width: fit-content; max-width: 90%; margin: 0 0 16px auto; padding: 9px 13px; border-radius: 14px;
+        background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+      .uxbp-assistant-status { margin: 0; color: var(--muted); font-size: 13px; }
+      .uxbp-assistant-answer { margin: 0; overflow-wrap: anywhere; }
+      .uxbp-assistant-answer > :first-child { margin-top: 0; }
+      .uxbp-assistant-compose { flex: none; display: grid; gap: 8px; padding: 10px 16px 16px; border-top: 1px solid var(--line); background: var(--card); }
+      .uxbp-assistant-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
+      .uxbp-assistant-shortcuts .uxbp-assistant-mode { padding: 4px 9px; border-radius: 999px; }
+      .uxbp-assistant-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 8px;
+        border: 1px solid var(--line); border-radius: 17px; background: var(--soft); }
+      .uxbp-assistant-input:focus-within { border-color: var(--accent); }
+      .uxbp-assistant-input textarea { box-sizing: border-box; width: 100%; padding: 6px 0 5px 5px; border: 0; outline: 0; resize: none;
+        background: transparent; color: var(--ink); font: inherit; font-size: 13px; }
+      .uxbp-assistant-send { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%;
+        background: var(--ink); color: var(--card); cursor: pointer; }
+      .uxbp-assistant-send:disabled { background: var(--line-strong); color: var(--card); cursor: default; }
+      .uxbp-assistant-panel button:focus-visible, .uxbp-assistant-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      @media (max-width: 540px) {
+        .uxbp-assistant-panel { inset: auto 10px 10px auto; width: calc(100vw - 20px); height: min(680px, calc(100dvh - 20px)); }
+      }
       .uxbp-new-session { color: var(--accent); }
       .uxbp-option:disabled { opacity: .42; cursor: not-allowed; }
       .uxbp-option:disabled:hover { background: transparent; color: var(--ink); }
@@ -1838,8 +1882,14 @@ window.__ModuleLoader__.load({
       const [sharedAssistantAnswer, setSharedAssistantAnswer] = useState(null)
       const [sharedAssistantOpen, setSharedAssistantOpen] = useState(false)
       const [sharedAssistantQuestion, setSharedAssistantQuestion] = useState('')
+      const [sharedAssistantAsked, setSharedAssistantAsked] = useState('')
       const [sharedAssistantMode, setSharedAssistantMode] = useState('summary')
       const [sharedAssistantError, setSharedAssistantError] = useState('')
+      const sharedAssistantDialog = useRef(null)
+      const sharedAssistantScroll = useRef(null)
+      const sharedAssistantBlocks = useMemo(() => sharedAssistantAnswer && parseMarkdown(String(
+        sharedAssistantAnswer.answer || sharedAssistantAnswer.error || t('sharedAssistantEmpty'),
+      )).blocks, [sharedAssistantAnswer, t])
       const [prototypeOpening, setPrototypeOpening] = useState(false)
       const [prototypeResult, setPrototypeResult] = useState(null)
       const [messageText, setMessageText] = useState('')
@@ -1889,6 +1939,13 @@ window.__ModuleLoader__.load({
       useLayoutEffect(() => {
         if (leftView === 'shared-detail' && sharedCommentsOpen) sharedCommentsClose.current?.focus()
       }, [leftView, sharedCommentsOpen])
+
+      useLayoutEffect(() => {
+        const dialog = sharedAssistantDialog.current
+        if (!sharedAssistantOpen || !dialog) return
+        dialog.showModal()
+        return () => dialog.close()
+      }, [leftView, sharedAssistantOpen])
 
       const nameOf = value => catalog.find(item => item.id === (value === 'uxb' ? 'uxs' : value))?.name ?? value
       const commentText = body => {
@@ -2504,6 +2561,7 @@ window.__ModuleLoader__.load({
         }
         setSharedAssistantOpen(false)
         setSharedAssistantQuestion('')
+        setSharedAssistantAsked('')
         setSharedAssistantMode('summary')
         setSharedAssistantAnswer(null)
         setSharedAssistantError('')
@@ -3388,17 +3446,24 @@ window.__ModuleLoader__.load({
           ? '诊断当前评审：总结评审文档和评论回复，指出信息缺口、矛盾和风险。'
           : '总结当前评审：按评审文档、评论回复、结论三部分给出简短总结。')
         if (!reviewId || !item || sharedAssistantBusy) return
+        const request = sharedDetailRequest.current
+        const isCurrent = () => sharedDetailRequest.current === request && workspaceRef.current === workspace
         setSharedAssistantMode(mode)
+        setSharedAssistantAsked(typed || t(mode === 'diagnose' ? 'sharedAssistantDiagnosis' : 'sharedAssistantSummary'))
         setSharedAssistantBusy(true)
         setSharedAssistantError('')
         setSharedAssistantAnswer(null)
+        if (sharedAssistantScroll.current) sharedAssistantScroll.current.scrollTop = 0
         try {
           const result = await api(null, {
             action: 'ask-shared-review', workspaceId: workspace, reviewId, artifactId: item.id, question, mode,
           }, undefined)
-          setSharedAssistantAnswer(result)
+          if (isCurrent()) {
+            setSharedAssistantAnswer(result)
+            setSharedAssistantQuestion('')
+          }
         } catch (e) {
-          setSharedAssistantError(e.message + (e.code ? ' · ' + e.code : ''))
+          if (isCurrent()) setSharedAssistantError(e.message + (e.code ? ' · ' + e.code : ''))
         } finally {
           setSharedAssistantBusy(false)
         }
@@ -3429,59 +3494,71 @@ window.__ModuleLoader__.load({
       }
 
       function renderSharedAssistant() {
-        if (tab !== 'shared' || !sharedDetail?.review) return null
+        if (leftView !== 'shared-detail' || !sharedDetail?.review) return null
+        const items = sharedDetail.items ?? []
+        const artifact = items.find(item => item.id === sharedArtifactId) ?? items[0]
+        const close = () => {
+          sharedAssistantDialog.current?.close()
+          setSharedAssistantOpen(false)
+        }
+        const choices = compact => [
+          ['summary', 'sharedAssistantSummary', 'sharedAssistantSummaryHint'],
+          ['diagnose', 'sharedAssistantDiagnosis', 'sharedAssistantDiagnosisHint'],
+        ].map(([mode, label, hint]) => h('button', {
+          key: mode, type: 'button', className: 'uxbp-assistant-mode',
+          'data-on': compact && sharedAssistantMode === mode,
+          disabled: sharedAssistantBusy || !artifact, onClick: () => void runSharedAssistant(mode),
+        }, h('strong', null, t(label)), !compact && h('span', null, t(hint))))
+
         return [
           h('button', {
             key: 'assistant-fab', type: 'button', className: 'uxbp-assistant-fab',
-            title: '评审助手', 'aria-label': '评审助手',
+            title: t('sharedAssistant'), 'aria-label': t('sharedAssistant'), 'aria-haspopup': 'dialog',
+            disabled: !artifact,
             onClick: () => { setSharedAssistantOpen(true); setSharedAssistantError('') },
-          }, '问助手'),
-          sharedAssistantOpen && h('div', {
-            key: 'assistant-panel', className: 'uxbp-assistant-backdrop',
-            onClick: event => { if (event.target === event.currentTarget && !sharedAssistantBusy) setSharedAssistantOpen(false) },
+          }, h(Icon, { path: assistantIconPath })),
+          sharedAssistantOpen && h('dialog', {
+            key: 'assistant-panel', ref: sharedAssistantDialog, className: 'uxbp-assistant-panel', 'aria-labelledby': 'uxbp-assistant-title',
+            onCancel: event => { event.preventDefault(); if (!sharedAssistantBusy) close() },
+            onClick: event => { if (event.target === event.currentTarget && !sharedAssistantBusy) close() },
           },
-            h('section', { className: 'uxbp-assistant-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'uxbp-assistant-title' },
-              h('div', { className: 'uxbp-assistant-head' },
-                h('h2', { id: 'uxbp-assistant-title' }, '评审助手'),
-                h('button', { type: 'button', className: 'uxbp-btn uxbp-icon', disabled: sharedAssistantBusy,
-                  onClick: () => setSharedAssistantOpen(false) }, '×')),
-              h('p', { className: 'uxbp-assistant-greeting' }, '需要我做什么？'),
-              h('p', { className: 'uxbp-assistant-hint' }, '先选总结或诊断；也可以直接描述问题。'),
-              h('div', { className: 'uxbp-assistant-modes' },
-                h('button', {
-                  type: 'button', className: 'uxbp-assistant-mode', 'data-on': sharedAssistantMode === 'summary',
-                  disabled: sharedAssistantBusy,
-                  onClick: () => void runSharedAssistant('summary'),
-                }, h('strong', null, '总结'), h('span', null, '按评审文档、评论回复、结论归纳')),
-                h('button', {
-                  type: 'button', className: 'uxbp-assistant-mode', 'data-on': sharedAssistantMode === 'diagnose',
-                  disabled: sharedAssistantBusy,
-                  onClick: () => void runSharedAssistant('diagnose'),
-                }, h('strong', null, '诊断'), h('span', null, '查缺口、矛盾和风险'))),
-              h('textarea', {
-                rows: 3, value: sharedAssistantQuestion, disabled: sharedAssistantBusy,
-                placeholder: sharedAssistantMode === 'diagnose' ? '补充要诊断的问题' : '补充要总结的范围',
-                onChange: event => setSharedAssistantQuestion(event.target.value),
-                onKeyDown: event => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault()
-                    void runSharedAssistant()
-                  }
-                },
-              }),
+            h('header', { className: 'uxbp-assistant-head' },
+              h('span', { className: 'uxbp-assistant-mark' }, h(Icon, { path: assistantIconPath })),
+              h('div', { className: 'uxbp-assistant-title' },
+                h('h2', { id: 'uxbp-assistant-title' }, t('sharedAssistant')),
+                h('p', { title: artifact?.title ?? sharedDetail.review.title }, artifact?.title ?? sharedDetail.review.title)),
+              h('button', { type: 'button', className: 'uxbp-btn uxbp-icon', disabled: sharedAssistantBusy,
+                title: t('sharedAssistantClose'), 'aria-label': t('sharedAssistantClose'), onClick: close },
+              h(Icon, { path: 'm6 6 12 12M18 6 6 18' }))),
+            h('div', { ref: sharedAssistantScroll, className: 'uxbp-assistant-scroll' },
+              sharedAssistantAsked
+                ? h('p', { className: 'uxbp-assistant-question' }, sharedAssistantAsked)
+                : h(Fragment, null,
+                  h('p', { className: 'uxbp-assistant-greeting' }, t('sharedAssistantGreeting')),
+                  h('div', { className: 'uxbp-assistant-modes' }, ...choices(false))),
               sharedAssistantError && h('p', { className: 'uxbp-error', role: 'alert' }, sharedAssistantError),
-              sharedAssistantBusy && h('p', { className: 'uxbp-assistant-status', role: 'status' }, '正在查阅当前评审…'),
-              sharedAssistantAnswer && h('div', { className: 'uxbp-assistant-answer' },
-                h(MarkdownView, {
-                  content: String(sharedAssistantAnswer.answer || sharedAssistantAnswer.error || '没有返回内容'),
-                  outlineLabel: t('documentOutline'),
-                })),
-              h('div', { className: 'uxbp-assistant-actions' },
-                h('button', { type: 'button', className: 'uxbp-btn', disabled: sharedAssistantBusy,
-                  onClick: () => setSharedAssistantOpen(false) }, '关闭'),
-                h('button', { type: 'button', className: 'uxbp-btn uxbp-primary',
+              sharedAssistantBusy && h('p', { className: 'uxbp-assistant-status', role: 'status' }, t('sharedAssistantPending')),
+              sharedAssistantBlocks && h('div', { className: 'uxbp-assistant-answer uxbp-md', 'aria-live': 'polite' }, ...sharedAssistantBlocks)),
+            h('form', { className: 'uxbp-assistant-compose', onSubmit: event => {
+              event.preventDefault()
+              if (sharedAssistantQuestion.trim()) void runSharedAssistant()
+            } },
+              sharedAssistantAsked && h('div', { className: 'uxbp-assistant-shortcuts' }, ...choices(true)),
+              h('div', { className: 'uxbp-assistant-input' },
+                h('textarea', {
+                  rows: 2, value: sharedAssistantQuestion, disabled: sharedAssistantBusy,
+                  placeholder: t('sharedAssistantPrompt'), 'aria-label': t('sharedAssistantPrompt'),
+                  onChange: event => setSharedAssistantQuestion(event.target.value),
+                  onKeyDown: event => {
+                    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                    event.preventDefault()
+                    event.currentTarget.form.requestSubmit()
+                  },
+                }),
+                h('button', { type: 'submit', className: 'uxbp-assistant-send',
                   disabled: sharedAssistantBusy || !sharedAssistantQuestion.trim(),
-                  onClick: () => void runSharedAssistant() }, sharedAssistantBusy ? '查询中…' : '发送'))))
+                  title: t('send'), 'aria-label': t('send'),
+                }, h(Icon, { path: 'M12 19V5m-6 6 6-6 6 6' })))))
         ]
       }
 
