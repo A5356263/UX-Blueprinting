@@ -7,7 +7,7 @@ import * as referenceReader from './runtime/reference-reader.js'
 const pluginVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 export const name = 'ux-blueprinting'
-export const inject = ['connection', 'skills', 'tools', 'workspaceRegistry', 'sessionController', 'sessions', 'attachments']
+export const inject = ['connection', 'skills', 'tools', 'workspaceRegistry', 'sessionController', 'sessions', 'attachments', 'agentLoop', 'agentDefaultModel']
 
 export function apply(ctx) {
   const entries = readBundledSkills()

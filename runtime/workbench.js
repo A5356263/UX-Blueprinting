@@ -9,6 +9,7 @@ import { recommendHandoff } from './orchestration.js'
 import { inspectPrototype, preparePrototype, rankPrototypes } from './prototype-reuse.js'
 import { createArtifactSharing, sharingError } from './artifact-sharing.js'
 import { createSharedReview } from './shared-review.js'
+import { runAssistantSpike } from './assistant-spike.js'
 import { exportReviewPrototype, reviewExportVersion } from '../.agents/skills/ux-proto-g/assets/core/review-export.mjs'
 import { assertReviewHtml, previewContentPolicy, reviewLimits, validReviewTitle } from '../apps/artifact-review/lib/task-contract.mjs'
 
@@ -1267,6 +1268,7 @@ function sessionEvents(sessionId) {
           return json(await taskReview(workspace, body))
         }
         if (body.action === 'list-shared-reviews') return json({ reviews: await sharedReview.list() })
+        if (body.action === 'assistant-spike' || body.action === 'ask-shared-review') return json(await runAssistantSpike(ctx, workspace, sharedReview, body))
         if (body.action === 'save-shared-code') {
           const code = String(body.code ?? '').trim()
           const reviews = await sharedReview.list(code)

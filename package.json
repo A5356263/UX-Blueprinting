@@ -1,6 +1,6 @@
 {
   "name": "dsh-ux-blueprinting",
-  "version": "0.8.8",
+  "version": "0.8.17",
   "description": "个人设计工作台：Skill 卡片、任务动态、沉淀与按任务覆盖的 Markdown 产物。",
   "type": "module",
   "engines": {
@@ -23,6 +23,7 @@
     "runtime/workbench.js",
     "runtime/artifact-sharing.js",
     "runtime/shared-review.js",
+    "runtime/assistant-spike.js",
     "apps/artifact-review/lib/task-contract.mjs",
     "runtime/prototype-reuse.js",
     "runtime/reference-reader.js",

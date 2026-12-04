@@ -307,6 +307,7 @@ window.__ModuleLoader__.load({
     sharedPublished: 'Published. Both DSH clients can now see it.',
     sharedBack: 'Back to review list',
     sharedComments: 'Comments',
+    sharedCloseComments: 'Close comments',
     sharedNoComments: 'No comments yet.',
     sharedCommentPlaceholder: 'Write a comment…',
     sharedReply: 'Reply',
@@ -491,6 +492,7 @@ window.__ModuleLoader__.load({
     sharedPublished: '已发布，双方 DSH 现在都能看到。',
     sharedBack: '返回评审列表',
     sharedComments: '评论',
+    sharedCloseComments: '关闭评论',
     sharedNoComments: '还没有评论。',
     sharedCommentPlaceholder: '写一条评论…',
     sharedReply: '回复',
@@ -684,6 +686,30 @@ window.__ModuleLoader__.load({
         border-radius: 8px; color: var(--ink); background: var(--bg); font: inherit; }
       .uxbp-auth-error { color: #a23b36 !important; }
       .uxbp-auth-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+      .uxbp-assistant-fab { position: fixed; right: 336px; bottom: 22px; z-index: 70; padding: 10px 16px; border: 0; border-radius: 999px;
+        background: var(--ink); color: var(--card); box-shadow: 0 12px 30px rgb(20 14 8 / .24); font: inherit; font-size: 13px; cursor: pointer; }
+      .uxbp-assistant-fab:hover { background: var(--accent); }
+      .uxbp-assistant-backdrop { position: fixed; inset: 0; z-index: 75; display: flex; align-items: flex-end; justify-content: flex-end; padding: 82px 22px 76px; background: rgb(20 23 26 / .28); }
+      .uxbp-assistant-panel { box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-height: min(82vh, 760px); overflow: auto; padding: 20px;
+        border: .5px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); box-shadow: 0 24px 60px rgb(20 14 8 / .24); }
+      .uxbp-assistant-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .uxbp-assistant-head h2 { margin: 0; font-size: 17px; }
+      .uxbp-assistant-greeting { margin: 14px 0 4px; font-size: 15px; font-weight: 600; }
+      .uxbp-assistant-hint { margin: 0 0 10px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+      .uxbp-assistant-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 10px; }
+      .uxbp-assistant-mode { display: grid; gap: 3px; padding: 10px 12px; border: .5px solid var(--line); border-radius: 10px;
+        background: var(--bg); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+      .uxbp-assistant-mode strong { font-size: 13px; }
+      .uxbp-assistant-mode span { color: var(--muted); font-size: 11px; line-height: 1.4; }
+      .uxbp-assistant-mode[data-on="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+      .uxbp-assistant-mode:disabled { opacity: .55; cursor: wait; }
+      .uxbp-assistant-panel textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 9px 10px; border: .5px solid var(--line);
+        border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; }
+      .uxbp-assistant-status { margin: 8px 0; color: var(--accent); font-size: 12px; }
+      .uxbp-assistant-answer { margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--line); max-height: 40vh; overflow: auto; }
+      .uxbp-assistant-answer pre { margin: 0; max-height: 38vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+        font: inherit; font-size: 12.5px; line-height: 1.6; }
+      .uxbp-assistant-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
       .uxbp-new-session { color: var(--accent); }
       .uxbp-option:disabled { opacity: .42; cursor: not-allowed; }
       .uxbp-option:disabled:hover { background: transparent; color: var(--ink); }
@@ -843,24 +869,30 @@ window.__ModuleLoader__.load({
       .uxbp-shared-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 8px; }
       .uxbp-shared-actions { display: flex; gap: 8px; flex-wrap: wrap; }
       .uxbp-shared-content { flex: 1; min-height: 0; overflow: auto; }
-      .uxbp-shared-title { margin: 4px 0 10px; }
-      .uxbp-shared-title h1 { margin: 0; font-size: 20px; line-height: 1.35; }
-      .uxbp-shared-title p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
       .uxbp-shared-notice { margin: 10px 0; padding: 8px 10px; border-radius: 8px; color: #216b51; background: #edf7f1; font-size: 12px; }
       .uxbp-shared-item { margin-top: 14px; padding: 14px; border: .5px solid var(--line); border-radius: 14px; background: var(--card); }
       .uxbp-shared-item h2 { margin: 0 0 10px; font-size: 15px; }
       .uxbp-shared-html { width: 100%; min-height: 420px; border: 0; border-radius: 8px; background: #fff; }
-      .uxbp-shared-comments { margin-top: 20px; padding-top: 14px; border-top: .5px solid var(--line); }
-      .uxbp-shared-comments h2 { margin: 0 0 10px; font-size: 15px; }
+      .uxbp-shared-comments { min-width: 0; min-height: 0; display: flex; flex-direction: column;
+        padding: 14px 16px 16px; border-inline-start: .5px solid var(--line); background: var(--card); }
+      .uxbp-shared-comments-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        min-height: 34px; padding-bottom: 8px; border-bottom: .5px solid var(--line); }
+      .uxbp-shared-comments-head h2 { margin: 0; font-size: 15px; }
+      .uxbp-shared-comment-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+      .uxbp-shared-actions .uxbp-shared-comment-toggle, .uxbp-shared-comments .uxbp-shared-comment-close { display: none; }
       .uxbp-shared-thread { padding: 10px 0; border-bottom: .5px solid var(--line); }
       .uxbp-shared-thread:last-of-type { border-bottom: 0; }
       .uxbp-shared-comment { padding: 6px 0; }
       .uxbp-shared-comment small { color: var(--muted); font-size: 11px; }
       .uxbp-shared-comment p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
       .uxbp-shared-reply { margin-top: 4px; font-size: 11px; padding: 2px 8px; min-height: 26px; }
-      .uxbp-shared-compose { display: grid; gap: 8px; margin-top: 14px; }
-      .uxbp-shared-compose textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 9px 10px; border: .5px solid var(--line); border-radius: 10px; font: inherit; }
+      .uxbp-shared-compose { flex: none; display: grid; gap: 8px; padding-top: 12px; border-top: .5px solid var(--line); }
+      .uxbp-shared-compose textarea { box-sizing: border-box; width: 100%; max-height: 120px; resize: vertical; padding: 9px 10px; border: .5px solid var(--line); border-radius: 10px; font: inherit; }
       .uxbp-shared-compose .uxbp-primary { justify-self: end; }
+      .uxbp-shared-spike { margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+      .uxbp-shared-spike h2 { margin: 0 0 8px; font-size: 15px; }
+      .uxbp-shared-spike p { margin: 4px 0; color: var(--muted); font-size: 12px; }
+      .uxbp-shared-spike pre { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12.5px; line-height: 1.6; }
       .uxbp-reuse-list { display: grid; gap: 8px; max-height: 36vh; overflow: auto; margin: 10px 0 16px; }
       .uxbp-reuse-option { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px;
         align-items: start; border: .5px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; }
@@ -1164,6 +1196,7 @@ window.__ModuleLoader__.load({
       .uxbp-status[data-status="completed"] { color: #216b51; background: #edf7f1; }
       @container (max-width: 760px) {
         .uxbp-top { right: 18px; }
+        .uxbp-assistant-fab { right: 18px; }
         .uxbp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 1px minmax(0, 42%); padding-top: 74px; }
         .uxbp-left { padding: 0 18px 12px; }
         .uxbp-plane { padding-top: 24px; }
@@ -1184,6 +1217,14 @@ window.__ModuleLoader__.load({
         .uxbp-picker > span { max-width: 100px; }
       }
       .uxbp-body[data-view="detail"], .uxbp-body[data-view="skill-detail"], .uxbp-body[data-view="guide"], .uxbp-body[data-view="shared-detail"] { padding-top: 0; }
+      .uxbp-body[data-view="shared-detail"] { position: relative; grid-template-columns: minmax(0, 1fr) 336px; grid-template-rows: minmax(0, 1fr); }
+      @container (max-width: 760px) {
+        .uxbp-body[data-view="shared-detail"] { grid-template-columns: minmax(0, 1fr); }
+        .uxbp-shared-actions .uxbp-shared-comment-toggle, .uxbp-shared-comments .uxbp-shared-comment-close { display: inline-flex; }
+        .uxbp-shared-comments { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 5;
+          width: min(336px, calc(100% - 40px)); box-shadow: -8px 0 24px rgb(0 0 0 / .1); }
+        .uxbp-shared-comments[data-open="false"] { display: none; }
+      }
     `
 
     function button(active) {
@@ -1767,15 +1808,22 @@ window.__ModuleLoader__.load({
       const [sharedError, setSharedError] = useState('')
       const [sharedNotice, setSharedNotice] = useState('')
       const [sharedDetail, setSharedDetail] = useState(null)
+      const [sharedArtifactId, setSharedArtifactId] = useState('')
       const sharedDetailRequest = useRef(null)
+      const sharedContentRef = useRef(null)
       const sharedListRef = useRef(null)
       const sharedListScroll = useRef(0)
       const sharedCache = useRef(new Map())
       const [sharedComments, setSharedComments] = useState([])
       const [sharedCommentsLoading, setSharedCommentsLoading] = useState(false)
+      const [sharedCommentError, setSharedCommentError] = useState('')
       const [sharedCommentText, setSharedCommentText] = useState('')
       const [sharedReplyTo, setSharedReplyTo] = useState('')
       const [sharedCommentBusy, setSharedCommentBusy] = useState(false)
+      const [sharedCommentsOpen, setSharedCommentsOpen] = useState(false)
+      const sharedCommentsToggle = useRef(null)
+      const sharedCommentsClose = useRef(null)
+      const sharedCommentInput = useRef(null)
       const [sharedHtmlOpen, setSharedHtmlOpen] = useState({})
       const [pluginVersion, setPluginVersion] = useState('')
       const [updateMenu, setUpdateMenu] = useState(false)
@@ -1786,6 +1834,12 @@ window.__ModuleLoader__.load({
       const [sharedAuthBusy, setSharedAuthBusy] = useState(false)
       const [sharedConfigured, setSharedConfigured] = useState(false)
       const [sharedBaseUrl, setSharedBaseUrl] = useState('')
+      const [sharedAssistantBusy, setSharedAssistantBusy] = useState(false)
+      const [sharedAssistantAnswer, setSharedAssistantAnswer] = useState(null)
+      const [sharedAssistantOpen, setSharedAssistantOpen] = useState(false)
+      const [sharedAssistantQuestion, setSharedAssistantQuestion] = useState('')
+      const [sharedAssistantMode, setSharedAssistantMode] = useState('summary')
+      const [sharedAssistantError, setSharedAssistantError] = useState('')
       const [prototypeOpening, setPrototypeOpening] = useState(false)
       const [prototypeResult, setPrototypeResult] = useState(null)
       const [messageText, setMessageText] = useState('')
@@ -1831,6 +1885,10 @@ window.__ModuleLoader__.load({
         if (leftView === 'sediment' && sedimentRef.current) sedimentRef.current.scrollTop = sedimentScroll.current
         if (leftView === 'shared' && sharedListRef.current) sharedListRef.current.scrollTop = sharedListScroll.current
       }, [leftView])
+
+      useLayoutEffect(() => {
+        if (leftView === 'shared-detail' && sharedCommentsOpen) sharedCommentsClose.current?.focus()
+      }, [leftView, sharedCommentsOpen])
 
       const nameOf = value => catalog.find(item => item.id === (value === 'uxb' ? 'uxs' : value))?.name ?? value
       const commentText = body => {
@@ -2444,7 +2502,17 @@ window.__ModuleLoader__.load({
           openSharedAuth()
           return
         }
+        setSharedAssistantOpen(false)
+        setSharedAssistantQuestion('')
+        setSharedAssistantMode('summary')
+        setSharedAssistantAnswer(null)
+        setSharedAssistantError('')
         if (sharedListRef.current) sharedListScroll.current = sharedListRef.current.scrollTop
+        if (sharedDetail?.review?.id !== id) {
+          setSharedArtifactId('')
+          setSharedCommentsOpen(false)
+        }
+        setSharedCommentError('')
         const request = Symbol()
         sharedDetailRequest.current = request
         const isCurrent = () => sharedDetailRequest.current === request && workspaceRef.current === workspace
@@ -2457,6 +2525,7 @@ window.__ModuleLoader__.load({
           setSharedCommentsLoading(false)
           setSharedReplyTo('')
           setSharedHtmlOpen({})
+          setSharedAssistantAnswer(null)
           return
         }
         setSharedError('')
@@ -2465,6 +2534,7 @@ window.__ModuleLoader__.load({
         setSharedCommentsLoading(false)
         setSharedReplyTo('')
         setSharedHtmlOpen({})
+        setSharedAssistantAnswer(null)
         const row = sharedReviews.find(review => review.id === id)
         setSharedDetail({
           review: row ? { ...row } : { id, title: t('loading'), state: 'active', created_at: '' },
@@ -2485,7 +2555,7 @@ window.__ModuleLoader__.load({
           } catch (e) {
             if (!isCurrent()) return
             if (isAuthError(e)) markSharedUnconfigured()
-            setSharedError(isAuthError(e) ? t('sharedAuthInvalid') : e.message)
+            setSharedCommentError(isAuthError(e) ? t('sharedAuthInvalid') : e.message)
           } finally {
             if (isCurrent()) setSharedCommentsLoading(false)
           }
@@ -2504,8 +2574,11 @@ window.__ModuleLoader__.load({
       function backToSharedList() {
         sharedDetailRequest.current = null
         setSharedDetail(null)
+        setSharedArtifactId('')
         setSharedComments([])
         setSharedCommentsLoading(false)
+        setSharedCommentError('')
+        setSharedCommentsOpen(false)
         setSharedCommentText('')
         setSharedReplyTo('')
         setSharedHtmlOpen({})
@@ -2555,7 +2628,7 @@ window.__ModuleLoader__.load({
         const request = sharedDetailRequest.current
         const isCurrent = () => sharedDetailRequest.current === request && workspaceRef.current === workspace
         setSharedCommentBusy(true)
-        setSharedError('')
+        setSharedCommentError('')
         try {
           await api(null, {
             action: 'add-shared-review-comment', workspaceId: workspace,
@@ -2576,7 +2649,7 @@ window.__ModuleLoader__.load({
             markSharedUnconfigured()
             openSharedAuth()
           } else if (isCurrent()) {
-            setSharedError(e.message)
+            setSharedCommentError(e.message)
           }
         } finally {
           setSharedCommentBusy(false)
@@ -3184,15 +3257,18 @@ window.__ModuleLoader__.load({
                         h(Icon, { path: 'm9 6 6 6-6 6' }))))))))
       }
 
-      function renderTaskDetail() {
-        if (!task) return null
-        const artifactSteps = artifacts.length > 0 && h('ol', { className: 'uxbp-artifact-steps', role: 'list', 'aria-label': t('artifactSteps') },
-          ...artifacts.map((item, index) => h('li', { key: item.key },
+      function renderArtifactSteps(items, selectedKey, onSelect) {
+        return items.length > 0 && h('ol', { className: 'uxbp-artifact-steps', role: 'list', 'aria-label': t('artifactSteps') },
+          ...items.map((item, index) => h('li', { key: item.key },
             index > 0 && h(Icon, { path: 'm9 6 6 6-6 6' }),
             h('button', {
-              type: 'button', className: 'uxbp-artifact-step', 'aria-pressed': item.key === selectedArtifactKey,
-              onClick: () => selectArtifact(item.key),
+              type: 'button', className: 'uxbp-artifact-step', 'aria-pressed': item.key === selectedKey,
+              onClick: () => onSelect(item.key),
             }, h('span', { className: 'uxbp-artifact-step-number', 'aria-hidden': true }, index + 1), h('span', null, item.label)))))
+      }
+
+      function renderTaskDetail() {
+        if (!task) return null
         const meta = selectedArtifact
         const executing = task.status === 'active' && task.sessionId === sessionId && (running || sending || messageSending)
         const showExecutionInBody = executing && !artifactEditing && (artifacts.length === 0 || !artifactContent.trim())
@@ -3267,7 +3343,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'uxbp-detail-heading' },
                 h('h1', null, task.title || t('taskName')),
                 h('p', null, formatWhen(task.createdAt))),
-              artifactSteps),
+              renderArtifactSteps(artifacts, selectedArtifactKey, selectArtifact)),
             executing && !showExecutionInBody && h('p', { className: 'uxbp-running-note uxbp-running-summary', role: 'status' },
               t('runningTask'), ' ', executionLink)),
           artifactPanel,
@@ -3302,8 +3378,33 @@ window.__ModuleLoader__.load({
             }, h(Icon, { path: 'M12 19V5m-6 6 6-6 6 6' }))))
       }
 
-      async function revokeSharedReview() {
-        const id = sharedDetail?.review?.id
+      async function runSharedAssistant(modeOverride) {
+        const reviewId = sharedDetail?.review?.id
+        const items = sharedDetail?.items ?? []
+        const item = items.find(value => value.id === sharedArtifactId) ?? items[0]
+        const mode = modeOverride || sharedAssistantMode
+        const typed = sharedAssistantQuestion.trim()
+        const question = typed || (mode === 'diagnose'
+          ? '诊断当前评审：总结评审文档和评论回复，指出信息缺口、矛盾和风险。'
+          : '总结当前评审：按评审文档、评论回复、结论三部分给出简短总结。')
+        if (!reviewId || !item || sharedAssistantBusy) return
+        setSharedAssistantMode(mode)
+        setSharedAssistantBusy(true)
+        setSharedAssistantError('')
+        setSharedAssistantAnswer(null)
+        try {
+          const result = await api(null, {
+            action: 'ask-shared-review', workspaceId: workspace, reviewId, artifactId: item.id, question, mode,
+          }, undefined)
+          setSharedAssistantAnswer(result)
+        } catch (e) {
+          setSharedAssistantError(e.message + (e.code ? ' · ' + e.code : ''))
+        } finally {
+          setSharedAssistantBusy(false)
+        }
+      }
+
+      async function revokeSharedReview() {        const id = sharedDetail?.review?.id
         if (!id || sharedDetail.review.state !== 'active') return
         if (!window.confirm(t('shareRevokeConfirm'))) return
         const request = sharedDetailRequest.current
@@ -3325,6 +3426,63 @@ window.__ModuleLoader__.load({
             setSharedError(e.message)
           }
         }
+      }
+
+      function renderSharedAssistant() {
+        if (tab !== 'shared' || !sharedDetail?.review) return null
+        return [
+          h('button', {
+            key: 'assistant-fab', type: 'button', className: 'uxbp-assistant-fab',
+            title: '评审助手', 'aria-label': '评审助手',
+            onClick: () => { setSharedAssistantOpen(true); setSharedAssistantError('') },
+          }, '问助手'),
+          sharedAssistantOpen && h('div', {
+            key: 'assistant-panel', className: 'uxbp-assistant-backdrop',
+            onClick: event => { if (event.target === event.currentTarget && !sharedAssistantBusy) setSharedAssistantOpen(false) },
+          },
+            h('section', { className: 'uxbp-assistant-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'uxbp-assistant-title' },
+              h('div', { className: 'uxbp-assistant-head' },
+                h('h2', { id: 'uxbp-assistant-title' }, '评审助手'),
+                h('button', { type: 'button', className: 'uxbp-btn uxbp-icon', disabled: sharedAssistantBusy,
+                  onClick: () => setSharedAssistantOpen(false) }, '×')),
+              h('p', { className: 'uxbp-assistant-greeting' }, '需要我做什么？'),
+              h('p', { className: 'uxbp-assistant-hint' }, '先选总结或诊断；也可以直接描述问题。'),
+              h('div', { className: 'uxbp-assistant-modes' },
+                h('button', {
+                  type: 'button', className: 'uxbp-assistant-mode', 'data-on': sharedAssistantMode === 'summary',
+                  disabled: sharedAssistantBusy,
+                  onClick: () => void runSharedAssistant('summary'),
+                }, h('strong', null, '总结'), h('span', null, '按评审文档、评论回复、结论归纳')),
+                h('button', {
+                  type: 'button', className: 'uxbp-assistant-mode', 'data-on': sharedAssistantMode === 'diagnose',
+                  disabled: sharedAssistantBusy,
+                  onClick: () => void runSharedAssistant('diagnose'),
+                }, h('strong', null, '诊断'), h('span', null, '查缺口、矛盾和风险'))),
+              h('textarea', {
+                rows: 3, value: sharedAssistantQuestion, disabled: sharedAssistantBusy,
+                placeholder: sharedAssistantMode === 'diagnose' ? '补充要诊断的问题' : '补充要总结的范围',
+                onChange: event => setSharedAssistantQuestion(event.target.value),
+                onKeyDown: event => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    void runSharedAssistant()
+                  }
+                },
+              }),
+              sharedAssistantError && h('p', { className: 'uxbp-error', role: 'alert' }, sharedAssistantError),
+              sharedAssistantBusy && h('p', { className: 'uxbp-assistant-status', role: 'status' }, '正在查阅当前评审…'),
+              sharedAssistantAnswer && h('div', { className: 'uxbp-assistant-answer' },
+                h(MarkdownView, {
+                  content: String(sharedAssistantAnswer.answer || sharedAssistantAnswer.error || '没有返回内容'),
+                  outlineLabel: t('documentOutline'),
+                })),
+              h('div', { className: 'uxbp-assistant-actions' },
+                h('button', { type: 'button', className: 'uxbp-btn', disabled: sharedAssistantBusy,
+                  onClick: () => setSharedAssistantOpen(false) }, '关闭'),
+                h('button', { type: 'button', className: 'uxbp-btn uxbp-primary',
+                  disabled: sharedAssistantBusy || !sharedAssistantQuestion.trim(),
+                  onClick: () => void runSharedAssistant() }, sharedAssistantBusy ? '查询中…' : '发送'))))
+        ]
       }
 
       function renderSharedAuth() {
@@ -3354,6 +3512,56 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'uxbp-btn uxbp-primary', disabled: sharedAuthBusy, onClick: () => void saveSharedCode() }, t('sharedAuthSave')))))
       }
 
+      function closeSharedComments() {
+        setSharedCommentsOpen(false)
+        sharedCommentsToggle.current?.focus()
+      }
+
+      function renderSharedComments() {
+        const loading = sharedDetail.loading || sharedCommentsLoading
+        return h('aside', {
+          id: 'uxbp-shared-comments', className: 'uxbp-shared-comments',
+          'aria-labelledby': 'uxbp-shared-comments-title', 'data-open': sharedCommentsOpen,
+          onKeyDown: event => {
+            if (event.key === 'Escape' && sharedCommentsOpen) closeSharedComments()
+          },
+        },
+          h('header', { className: 'uxbp-shared-comments-head' },
+            h('h2', { id: 'uxbp-shared-comments-title' }, t('sharedComments')),
+            h('button', { type: 'button', className: 'uxbp-btn uxbp-icon uxbp-shared-comment-close', ref: sharedCommentsClose,
+              'aria-label': t('sharedCloseComments'), onClick: closeSharedComments },
+              h(Icon, { path: 'm6 6 12 12M18 6 6 18' }))),
+          h('div', { className: 'uxbp-shared-comment-list' },
+            loading && h('p', { className: 'uxbp-empty', role: 'status' }, t('loading')),
+            !loading && !sharedCommentError && sharedComments.length === 0 && h('p', { className: 'uxbp-empty' }, t('sharedNoComments')),
+            ...sharedComments.map(thread => h('article', { key: thread.id, className: 'uxbp-shared-thread' },
+              ...(thread.comments ?? []).map(comment => h('div', { key: comment.id, className: 'uxbp-shared-comment' },
+                h('small', null, String(comment.userId ?? '').replace(/^dsh-/, '')),
+                h('p', null, commentText(comment.body)))),
+              h('button', {
+                type: 'button', className: 'uxbp-btn uxbp-shared-reply',
+                onClick: () => {
+                  setSharedReplyTo(thread.id)
+                  setSharedCommentText('')
+                  sharedCommentInput.current?.focus()
+                },
+              }, t('sharedReply'))))),
+          !sharedDetail.loading && h('div', { className: 'uxbp-shared-compose' },
+            sharedCommentError && h('p', { className: 'uxbp-error', role: 'alert' }, sharedCommentError),
+            sharedReplyTo && h('button', { type: 'button', className: 'uxbp-chip', onClick: () => setSharedReplyTo('') }, '× ' + t('sharedReply')),
+            h('textarea', {
+              ref: sharedCommentInput, rows: 3, value: sharedCommentText, disabled: sharedCommentBusy,
+              'aria-label': t(sharedReplyTo ? 'sharedReplyPlaceholder' : 'sharedCommentPlaceholder'),
+              placeholder: t(sharedReplyTo ? 'sharedReplyPlaceholder' : 'sharedCommentPlaceholder'),
+              onChange: event => setSharedCommentText(event.target.value),
+            }),
+            h('button', {
+              type: 'button', className: 'uxbp-btn uxbp-primary',
+              disabled: sharedCommentBusy || !sharedCommentText.trim(),
+              onClick: () => void sendSharedComment(),
+            }, t('sharedSend'))))
+      }
+
       function renderSharedPage() {
         if (!sharedEnabled) {
           return h('section', { className: 'uxbp-sediment-page' },
@@ -3362,13 +3570,17 @@ window.__ModuleLoader__.load({
         if (sharedDetail?.review) {
           const review = sharedDetail.review
           const items = sharedDetail.items ?? []
+          const item = items.find(artifact => artifact.id === sharedArtifactId) ?? items[0]
+          const heading = h('div', { className: 'uxbp-detail-heading' },
+            h('h1', null, review.title),
+            review.created_at && h('p', null, [t('share_' + review.state), formatWhen(review.created_at)].join(' · ')))
           if (sharedDetail.loading) {
             return h('section', { className: 'uxbp-task-detail' },
               h('div', { className: 'uxbp-shared-head' },
                 h('button', { type: 'button', className: 'uxbp-detail-back', onClick: backToSharedList },
                   h(Icon, { path: 'M20 12H4m6-6-6 6 6 6' }), t('sharedBack'))),
+              h('div', { className: 'uxbp-detail-summary' }, heading),
               h('div', { className: 'uxbp-shared-content' },
-                h('div', { className: 'uxbp-shared-title' }, h('h1', null, review.title)),
                 h('p', { className: 'uxbp-empty', role: 'status' }, t('loading'))))
           }
           return h('section', { className: 'uxbp-task-detail' },
@@ -3376,15 +3588,22 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'uxbp-detail-back', onClick: backToSharedList },
                 h(Icon, { path: 'M20 12H4m6-6-6 6 6 6' }), t('sharedBack')),
               h('div', { className: 'uxbp-shared-actions' },
+                h('button', { type: 'button', className: 'uxbp-btn uxbp-shared-comment-toggle', ref: sharedCommentsToggle,
+                  'aria-controls': 'uxbp-shared-comments', 'aria-expanded': sharedCommentsOpen,
+                  onClick: () => setSharedCommentsOpen(true) }, t('sharedComments')),
                 review.state === 'active' && h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void revokeSharedReview() }, t('sharedRevoke')),
                 h('button', { type: 'button', className: 'uxbp-btn', onClick: () => void openSharedReview(review.id, true) }, t('sharedRefresh')))),
-            h('div', { className: 'uxbp-shared-content' },
-              h('div', { className: 'uxbp-shared-title' },
-                h('h1', null, review.title),
-                h('p', null, [t('share_' + review.state), formatWhen(review.created_at)].join(' · '))),
+            h('div', { className: 'uxbp-detail-summary' },
+              heading,
+              items.length > 1 && renderArtifactSteps(items.map(({ id, title }) => ({ key: id, label: title })), item.id, id => {
+                if (id === item.id) return
+                setSharedArtifactId(id)
+                if (sharedContentRef.current) sharedContentRef.current.scrollTop = 0
+              })),
+            h('div', { className: 'uxbp-shared-content', ref: sharedContentRef },
               sharedNotice && h('p', { className: 'uxbp-shared-notice', role: 'status' }, sharedNotice),
               sharedError && h('p', { className: 'uxbp-error', role: 'alert' }, sharedError),
-              ...items.map(item => h('article', { key: item.id, className: 'uxbp-shared-item' },
+              item && h('article', { key: item.id, className: 'uxbp-shared-item' },
                 h('h2', null, item.title),
                 item.format === 'html'
                   ? (sharedHtmlOpen[item.id]
@@ -3397,31 +3616,7 @@ window.__ModuleLoader__.load({
                         type: 'button', className: 'uxbp-btn',
                         onClick: () => setSharedHtmlOpen(current => ({ ...current, [item.id]: true })),
                       }, t('sharedLoadPrototype')))
-                  : h(MarkdownView, { content: String(item.content ?? ''), outlineLabel: t('documentOutline') }))),
-              h('section', { className: 'uxbp-shared-comments' },
-                h('h2', null, t('sharedComments')),
-                sharedCommentsLoading && h('p', { className: 'uxbp-empty' }, t('loading')),
-                !sharedCommentsLoading && sharedComments.length === 0 && h('p', { className: 'uxbp-empty' }, t('sharedNoComments')),
-                ...sharedComments.map(thread => h('article', { key: thread.id, className: 'uxbp-shared-thread' },
-                  ...(thread.comments ?? []).map(comment => h('div', { key: comment.id, className: 'uxbp-shared-comment' },
-                    h('small', null, String(comment.userId ?? '').replace(/^dsh-/, '')),
-                    h('p', null, commentText(comment.body)))),
-                  h('button', {
-                    type: 'button', className: 'uxbp-btn uxbp-shared-reply',
-                    onClick: () => { setSharedReplyTo(thread.id); setSharedCommentText('') },
-                  }, t('sharedReply')))),
-                h('div', { className: 'uxbp-shared-compose' },
-                  sharedReplyTo && h('button', { type: 'button', className: 'uxbp-chip', onClick: () => setSharedReplyTo('') }, '× ' + t('sharedReply')),
-                  h('textarea', {
-                    rows: 3, value: sharedCommentText, disabled: sharedCommentBusy,
-                    placeholder: sharedReplyTo ? t('sharedReplyPlaceholder') : t('sharedCommentPlaceholder'),
-                    onChange: event => setSharedCommentText(event.target.value),
-                  }),
-                  h('button', {
-                    type: 'button', className: 'uxbp-btn uxbp-primary',
-                    disabled: sharedCommentBusy || !sharedCommentText.trim(),
-                    onClick: () => void sendSharedComment(),
-                  }, t('sharedSend'))))))
+                  : h(MarkdownView, { content: String(item.content ?? ''), outlineLabel: t('documentOutline') }))))
         }
         return h('section', { className: 'uxbp-sediment-page', 'aria-label': t('shared') },
           h('div', { className: 'uxbp-sediment-head' },
@@ -3631,9 +3826,10 @@ window.__ModuleLoader__.load({
               leftView === 'sediment' && renderSedimentPage(),
               (leftView === 'shared' || leftView === 'shared-detail') && renderSharedPage()
             ),
-            h('div', { className: 'uxbp-divider', 'aria-hidden': true }),
-            renderOverview()),
-        renderReuseOptions(), renderSharePanel(), renderSharedAuth())
+            leftView === 'shared-detail' ? renderSharedComments() : h(Fragment, null,
+              h('div', { className: 'uxbp-divider', 'aria-hidden': true }),
+              renderOverview())),
+        renderReuseOptions(), renderSharePanel(), renderSharedAuth(), renderSharedAssistant())
     }
 
     return {
