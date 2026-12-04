@@ -739,6 +739,7 @@ window.__ModuleLoader__.load({
       .uxbp-assistant-status { margin: 0; color: var(--muted); font-size: 13px; }
       .uxbp-assistant-answer { margin: 0; overflow-wrap: anywhere; }
       .uxbp-assistant-answer > :first-child { margin-top: 0; }
+      .uxbp-assistant-sources { margin: 8px 0 0; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
       .uxbp-assistant-compose { flex: none; display: grid; gap: 8px; padding: 10px 16px 16px; border-top: 1px solid var(--line); background: var(--card); }
       .uxbp-assistant-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
       .uxbp-assistant-shortcuts .uxbp-assistant-mode { padding: 4px 9px; border-radius: 999px; }
@@ -3538,7 +3539,11 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'uxbp-assistant-modes' }, ...choices(false))),
               sharedAssistantError && h('p', { className: 'uxbp-error', role: 'alert' }, sharedAssistantError),
               sharedAssistantBusy && h('p', { className: 'uxbp-assistant-status', role: 'status' }, t('sharedAssistantPending')),
-              sharedAssistantBlocks && h('div', { className: 'uxbp-assistant-answer uxbp-md', 'aria-live': 'polite' }, ...sharedAssistantBlocks)),
+              sharedAssistantBlocks && h('div', { className: 'uxbp-assistant-answer uxbp-md', 'aria-live': 'polite' }, ...sharedAssistantBlocks),
+              sharedAssistantAnswer?.knowledgeSources?.length
+                ? h('p', { className: 'uxbp-assistant-sources' },
+                  '知识来源：' + sharedAssistantAnswer.knowledgeSources.map(item => item.title).join('、'))
+                : null),
             h('form', { className: 'uxbp-assistant-compose', onSubmit: event => {
               event.preventDefault()
               if (sharedAssistantQuestion.trim()) void runSharedAssistant()
